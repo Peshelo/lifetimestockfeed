@@ -1,0 +1,76 @@
+@use "@carbon/react/scss/spacing" as *;
+@use "@carbon/react/scss/type" as *;
+@use "@carbon/react/scss/theme" as *;
+
+/* Role workspaces: a coloured strip and accent so the three dashboards read differently at a glance. */
+.brms-rolebar {
+  display: flex;
+  align-items: center;
+  gap: $spacing-04;
+  padding: $spacing-04 $spacing-05;
+  margin-bottom: $spacing-06;
+  background: $layer-02;
+  border: 1px solid $border-subtle-01;
+  border-left: 4px solid #0f62fe;
+  @include type-style("body-compact-01");
+  > div { flex: 1; display: flex; flex-direction: column; }
+  strong { @include type-style("heading-compact-01"); }
+  span { color: $text-secondary; }
+  &--finance { border-left-color: #0f62fe; svg { color: #0f62fe; } }
+  &--executive { border-left-color: #8a3ffc; svg { color: #8a3ffc; } }
+  &--admin { border-left-color: #525252; svg { color: #525252; } }
+  &--branch { border-left-color: #009d9a; svg { color: #009d9a; } }
+}
+
+.brms-ws--executive .brms-page-header h1 { font-weight: 300; }
+.brms-ws--executive .brms-tile__value { font-weight: 300; }
+.brms-ws--branch .brms-content { background: #f2fafa; }
+
+.brms-branch-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1px;
+  background: $border-subtle-01;
+  border: 1px solid $border-subtle-01;
+  border-top: 4px solid #009d9a;
+  margin-bottom: $spacing-06;
+  @media (max-width: 1055px) { grid-template-columns: 1fr; }
+  > div { background: $layer-02; padding: $spacing-06; }
+  &__amount { @include type-style("fluid-display-01", true); font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; margin: $spacing-03 0; }
+  &__tasks ul { list-style: none; margin: $spacing-03 0; padding: 0; display: grid; gap: $spacing-03; }
+  &__tasks li { display: flex; align-items: center; gap: $spacing-03; padding: $spacing-03 $spacing-04; border: 1px solid $border-subtle-01; @include type-style("body-compact-01"); svg { flex: none; } a { flex: 1; text-decoration: none; color: inherit; font-weight: 600; } }
+  &__tasks li.is-done { color: $text-secondary; svg:first-child { color: #198038; } a { font-weight: 400; } }
+  &__tasks li.is-urgent { border-color: #da1e28; svg:first-child { color: #da1e28; } }
+}
+
+.brms-sheet {
+  position: fixed;
+  top: 3rem;
+  right: 0;
+  bottom: 0;
+  max-width: 100vw;
+  z-index: 8400;
+  background: $layer-02;
+  border-left: 1px solid $border-subtle-01;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  animation: revi-slide 0.25s ease-out;
+  &__scrim { position: fixed; inset: 3rem 0 0 0; background: rgba(22, 22, 22, 0.25); z-index: 8390; }
+  &__head { display: flex; align-items: flex-start; justify-content: space-between; gap: $spacing-04; padding: $spacing-05 $spacing-06; border-bottom: 1px solid $border-subtle-01; strong { @include type-style("heading-compact-02"); } }
+  &__sub { @include type-style("helper-text-01"); color: $text-secondary; margin-top: 2px; }
+  &__body { flex: 1; overflow: auto; padding: $spacing-05 $spacing-06 $spacing-08; }
+}
+
+.brms-exec-strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: $border-subtle-01;
+  border: 1px solid $border-subtle-01;
+  border-top: 4px solid #8a3ffc;
+  margin-bottom: $spacing-06;
+  @media (max-width: 1055px) { grid-template-columns: 1fr; }
+  > div { background: $layer-02; padding: $spacing-05; }
+  ol { margin: $spacing-02 0 0; padding-left: $spacing-06; @include type-style("body-compact-01"); li { margin-bottom: $spacing-02; } }
+}

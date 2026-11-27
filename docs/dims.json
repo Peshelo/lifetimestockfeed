@@ -1,0 +1,138 @@
+{
+ "screens/analytics-forecast.jpg": [
+  640,
+  360
+ ],
+ "screens/analytics-forecast.png": [
+  2880,
+  1800
+ ],
+ "screens/api-sheet.jpg": [
+  640,
+  360
+ ],
+ "screens/api-sheet.png": [
+  2880,
+  1800
+ ],
+ "screens/branch-workspace.jpg": [
+  800,
+  505
+ ],
+ "screens/branch-workspace.png": [
+  2880,
+  1800
+ ],
+ "screens/executive-overview.jpg": [
+  640,
+  360
+ ],
+ "screens/executive-overview.png": [
+  2880,
+  1800
+ ],
+ "screens/hq-dashboard.jpg": [
+  640,
+  364
+ ],
+ "screens/hq-dashboard.png": [
+  2880,
+  1800
+ ],
+ "screens/logo.png": [
+  1253,
+  320
+ ],
+ "screens/pos-sale.jpg": [
+  640,
+  364
+ ],
+ "screens/pos-sale.png": [
+  2880,
+  1800
+ ],
+ "screens/report-centre.jpg": [
+  640,
+  364
+ ],
+ "screens/report-centre.png": [
+  2880,
+  1800
+ ],
+ "screens/revi-boardpack.jpg": [
+  640,
+  360
+ ],
+ "screens/revi-boardpack.png": [
+  2880,
+  1800
+ ],
+ "screens/revi-chart.jpg": [
+  640,
+  360
+ ],
+ "screens/revi-chart.png": [
+  2880,
+  1800
+ ],
+ "screens/scenario-lab.jpg": [
+  640,
+  360
+ ],
+ "screens/scenario-lab.png": [
+  2880,
+  1800
+ ],
+ "screens/submission-detail.jpg": [
+  800,
+  505
+ ],
+ "screens/submission-detail.png": [
+  2880,
+  1800
+ ],
+ "screens/submission-form.jpg": [
+  800,
+  505
+ ],
+ "screens/submission-form.png": [
+  2880,
+  1800
+ ],
+ "flows/01-overview.png": [
+  1483,
+  662
+ ],
+ "flows/02-manual-submission.png": [
+  1483,
+  740
+ ],
+ "flows/03-pos-flow.png": [
+  1483,
+  740
+ ],
+ "flows/04-status-lifecycle.png": [
+  1483,
+  636
+ ],
+ "flows/05-review-flow.png": [
+  1483,
+  714
+ ],
+ "flows/06-revi-flow.png": [
+  1483,
+  505
+ ],
+ "flows/07-import-flow.png": [
+  1483,
+  479
+ ],
+ "flows/08-fx-conversion.png": [
+  1515,
+  465
+ ],
+ "flows/09-overdue-monitor.png": [
+  1483,
+  439
+ ]
+}
