@@ -14,19 +14,16 @@ export function middleware(req: NextRequest) {
   if (pathname === "/" || PUBLIC.some((p) => pathname.startsWith(p))) return NextResponse.next();
   const raw = req.cookies.get(ROLE_COOKIE)?.value;
   const role = ROLES.includes(raw as Role) ? (raw as Role) : null;
-  if (!role) {
-    const url = req.nextUrl.clone();
-    url.pathname = "/login";
-    url.search = `?next=${encodeURIComponent(pathname)}`;
-    return NextResponse.redirect(url);
-  }
-  if (!routeAllowed(role, pathname)) {
-    const url = req.nextUrl.clone();
-    url.pathname = "/dashboard";
-    url.search = `?denied=${encodeURIComponent(routeRule(pathname)?.label ?? pathname)}`;
-    return NextResponse.redirect(url);
-  }
+  if (!role) return redirect(req, "/login", `?next=${encodeURIComponent(pathname)}`);
+  if (!routeAllowed(role, pathname)) return redirect(req, "/dashboard", `?denied=${encodeURIComponent(routeRule(pathname)?.label ?? pathname)}`);
   return NextResponse.next();
+}
+
+/** Redirect to the public address the visitor used, not the internal host the Node process listens on behind nginx. */
+function redirect(req: NextRequest, path: string, search: string) {
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? req.nextUrl.host;
+  const proto = req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "");
+  return NextResponse.redirect(new URL(`${proto}://${host}${path}${search}`));
 }
 
 export const config = {
