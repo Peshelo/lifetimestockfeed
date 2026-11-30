@@ -10,7 +10,9 @@ from sqlalchemy import select
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .models import User
-from .routers import activity, admin, ai as ai_router, analytics, auth, dashboard, imports, pdfreports, pos, reports, setup, submissions
+from .migrate import ensure_schema
+from .permissions import PermissionMiddleware
+from .routers import activity, admin, ai as ai_router, analytics, auth, dashboard, imports, inventory, pdfreports, pos, quotations, reports, sales, security as security_router, setup, submissions
 from .security import decode_token
 from .seed import seed
 from .services import today_local
@@ -23,7 +25,7 @@ log = logging.getLogger("brms")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    ensure_schema(engine)
     with SessionLocal() as db:
         fresh = db.scalar(select(User.id).limit(1)) is None
         if fresh and settings.demo_seed:
@@ -48,9 +50,10 @@ app = FastAPI(
     redoc_url="/api/redoc",
     openapi_url="/api/openapi.json",
 )
+app.add_middleware(PermissionMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"], expose_headers=["Content-Disposition"])
 
-for r in (setup.router, auth.router, admin.router, submissions.router, pos.router, dashboard.router, reports.router, imports.router, pdfreports.router, analytics.router, ai_router.router, activity.router):
+for r in (setup.router, auth.router, admin.router, submissions.router, pos.router, sales.router, quotations.router, inventory.router, security_router.router, dashboard.router, reports.router, imports.router, pdfreports.router, analytics.router, ai_router.router, activity.router):
     app.include_router(r, prefix="/api")
 
 
@@ -68,7 +71,7 @@ async def websocket_endpoint(ws: WebSocket, token: str = Query(...)):
         return
     with SessionLocal() as db:
         user = db.get(User, int(payload["sub"]))
-        if user is None or not user.active:
+        if user is None or not user.active or int(payload.get("tv", 0)) != int(user.token_version or 0):
             await ws.close(code=4403)
             return
         client = Client(ws=ws, user_id=user.id, role=user.role, branch_id=user.branch_id, name=user.full_name)

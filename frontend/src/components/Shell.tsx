@@ -22,9 +22,10 @@ import {
   SwitcherItem,
   Theme,
 } from "@carbon/react";
-import { Activity, Analytics, ChartLineData, Dashboard as DashboardIcon, DocumentAdd, List, Notification as NotificationIcon, Settings, ShoppingCart, UserAvatar, MachineLearningModel } from "@carbon/icons-react";
+import { Activity, Analytics, Api, Box, ChartLineData, Dashboard as DashboardIcon, DocumentAdd, List, Notification as NotificationIcon, Settings, ShoppingCart, UserAvatar, MachineLearningModel, UserMultiple, Security, RequestQuote } from "@carbon/icons-react";
 import { useAuth } from "@/lib/auth";
 import { useAssistant } from "@/lib/pagecontext";
+import { routeAllowed } from "@/lib/routes";
 import { ROLE_LABEL, type Branding } from "@/lib/types";
 import { LiveIndicator } from "./LiveIndicator";
 import { NotificationsPanel, useUnreadCount } from "./NotificationsPanel";
@@ -50,21 +51,34 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const workspace = useWorkspace();
   const { data: brand } = useSWR<Branding>("/api/branding");
 
-  const posVisible = isHQ ? user?.role !== "management" : !!user?.branch?.pos_enabled;
+  const role = user?.role;
+  const readOnly = role === "management";
+  /* Each dashboard gets only the links that belong to it. The same policy (lib/routes.ts) is enforced by the
+     middleware and the route guard, and the API applies its own; a link never appears for a role that cannot use it. */
   const sections: NavSection[] = isHQ
     ? [
         { heading: "Monitor", items: [{ href: "/dashboard", label: "Dashboard", icon: DashboardIcon }, { href: "/submissions", label: "Submissions", icon: List }] },
+        { heading: "Operations", items: [{ href: "/inventory", label: "Inventory & supply", icon: Box }, { href: "/quotations", label: "Quotations", icon: RequestQuote }, { href: "/customers", label: "Customers", icon: UserMultiple }, ...(!readOnly ? [{ href: "/pos", label: "Point of sale", icon: ShoppingCart }] : [])] },
         { heading: "Insight", items: [{ href: "/analytics", label: "Analytics & scenarios", icon: ChartLineData }, { href: "/reports", label: "Reports", icon: Analytics }, { href: "/audit", label: "Audit trail", icon: Activity }] },
-        { heading: "Integration", items: [...(posVisible ? [{ href: "/pos-demo", label: "POS integration", icon: ShoppingCart }] : []), ...(isAdmin ? [{ href: "/admin", label: "Administration", icon: Settings }] : [])] },
+        { heading: "Integration", items: [...(!readOnly ? [{ href: "/pos-demo", label: "POS integration (API)", icon: Api }] : []), ...(isAdmin ? [{ href: "/admin", label: "Administration", icon: Settings }, { href: "/admin?tab=security", label: "Security & audit", icon: Security }] : [])] },
       ]
     : [
-        { heading: "My branch", items: [{ href: "/dashboard", label: "Overview", icon: DashboardIcon }, ...(canSubmit ? [{ href: "/submissions/new", label: "Submit revenue", icon: DocumentAdd }] : []), { href: "/submissions", label: "My submissions", icon: List }] },
+        { heading: "My branch", items: [{ href: "/dashboard", label: "Overview", icon: DashboardIcon }, { href: "/pos", label: "Point of sale", icon: ShoppingCart }, ...(canSubmit ? [{ href: "/submissions/new", label: "Submit revenue", icon: DocumentAdd }] : []), { href: "/submissions", label: "My submissions", icon: List }] },
+        { heading: "Stock", items: [{ href: "/inventory", label: "Stock & deliveries", icon: Box }, { href: "/quotations", label: "Quotations", icon: RequestQuote }, { href: "/customers", label: "Customers", icon: UserMultiple }] },
         { heading: "Insight", items: [{ href: "/analytics", label: "Analytics", icon: ChartLineData }, { href: "/reports", label: "Reports", icon: Analytics }, { href: "/audit", label: "Activity", icon: Activity }] },
-        { heading: "Integration", items: posVisible ? [{ href: "/pos-demo", label: "POS terminal", icon: ShoppingCart }] : [] },
       ];
+  const visible = sections.map((s) => ({ ...s, items: s.items.filter((it) => routeAllowed(role, it.href.split("?")[0])) })).filter((s) => s.items.length);
 
   const toggle = (p: "notifications" | "user") => setPanel((cur) => (cur === p ? "none" : p));
-  const isActive = (href: string) => (href === "/submissions" ? pathname === "/submissions" || /^\/submissions\/\d+/.test(pathname) : href === "/submissions/new" ? pathname === href : pathname.startsWith(href));
+  const isActive = (href: string) => {
+    const [path, query] = href.split("?");
+    if (query) return pathname === path && typeof window !== "undefined" && window.location.search.includes(query);
+    if (path === "/submissions") return pathname === "/submissions" || /^\/submissions\/\d+/.test(pathname);
+    if (path === "/submissions/new") return pathname === path;
+    if (path === "/pos") return pathname === "/pos";
+    if (path === "/admin") return pathname.startsWith("/admin") && !(typeof window !== "undefined" && window.location.search.includes("tab=security"));
+    return pathname.startsWith(path);
+  };
 
   return (
     <HeaderContainer
@@ -114,9 +128,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
                     {user?.branch ? ` · ${user.branch.name}` : " · Head Office"}
                   </SwitcherItem>
                   <SwitcherDivider />
-                  <SwitcherItem aria-label="API documentation" href="http://127.0.0.1:8000/api/docs" target="_blank" rel="noreferrer">
-                    API documentation
-                  </SwitcherItem>
+                  {isAdmin && (
+                    <SwitcherItem aria-label="API documentation" href="/api/docs" target="_blank" rel="noreferrer">
+                      API documentation
+                    </SwitcherItem>
+                  )}
                   <SwitcherItem aria-label="Sign out" href="#" onClick={(e: React.MouseEvent) => { e.preventDefault(); logout(); }}>
                     Sign out
                   </SwitcherItem>
@@ -125,7 +141,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
               <SideNav aria-label="Side navigation" expanded={isSideNavExpanded} onOverlayClick={onClickSideNavExpand} isFixedNav isPersistent={false} className="brms-no-print">
                 <SideNavItems>
-                  {sections.filter((s) => s.items.length).map((s, i) => (
+                  {visible.map((s, i) => (
                     <div key={s.heading}>
                       {i > 0 && <SideNavDivider />}
                       <div className="brms-sidenav-heading">{s.heading}</div>

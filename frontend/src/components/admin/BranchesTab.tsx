@@ -3,7 +3,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { Button, Checkbox, InlineNotification, Modal, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, TextInput } from "@carbon/react";
-import { Add, Edit } from "@carbon/icons-react";
+import { Add, Edit, Power, Renew } from "@carbon/icons-react";
 import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { Branch, Config, User } from "@/lib/types";
@@ -18,6 +18,36 @@ export function BranchesTab() {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retire, setRetire] = useState<Branch | null>(null);
+  const [retireReason, setRetireReason] = useState("");
+  const doRetire = async () => {
+    if (!retire) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/api/branches/${retire.id}/retire`, { method: "POST", body: { reason: retireReason } });
+      setOk(`${retire.name} retired: remaining stock returned to the warehouse, in-transit dispatches cancelled, its accounts deactivated.`);
+      setRetire(null);
+      setRetireReason("");
+      mutate();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reactivate = async (b: Branch) => {
+    setBusy(true);
+    try {
+      await api(`/api/branches/${b.id}/reactivate`, { method: "POST" });
+      setOk(`${b.name} reactivated. Re-enable its user accounts under Users and dispatch opening stock.`);
+      mutate();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openModal = (b: Branch | null) => {
     setEdit(b);
@@ -59,9 +89,9 @@ export function BranchesTab() {
                 <TableCell>{b.manager_name ?? "—"}<br /><span className="brms-muted" style={{ fontSize: 12 }}>{b.phone}</span></TableCell>
                 <TableCell className="brms-amount">{b.daily_target ? money(b.daily_target, cur) : "—"}</TableCell>
                 <TableCell>{b.pos_enabled ? <Tag type="teal" size="sm">POS feed</Tag> : <span className="brms-muted">Manual</span>}</TableCell>
-                <TableCell><Tag type={b.active ? "green" : "gray"} size="sm">{b.active ? "Active" : "Inactive"}</Tag></TableCell>
+                <TableCell><Tag type={b.active ? "green" : "gray"} size="sm">{b.active ? "Active" : "Retired"}</Tag>{!b.active && b.retired_on && <div className="brms-muted" style={{ fontSize: 11 }}>{b.retired_on}{b.retire_reason ? ` · ${b.retire_reason}` : ""}</div>}</TableCell>
                 <TableCell className="brms-muted">{users?.filter((u) => u.branch_id === b.id).map((u) => u.full_name).join(", ") || "—"}</TableCell>
-                <TableCell><Button kind="ghost" size="sm" renderIcon={Edit} onClick={() => openModal(b)}>Edit</Button></TableCell>
+                <TableCell style={{ whiteSpace: "nowrap" }}><Button kind="ghost" size="sm" renderIcon={Edit} onClick={() => openModal(b)}>Edit</Button>{b.active ? <Button kind="danger--ghost" size="sm" renderIcon={Power} onClick={() => { setRetire(b); setRetireReason(""); }}>Retire</Button> : <Button kind="ghost" size="sm" renderIcon={Renew} onClick={() => reactivate(b)} disabled={busy}>Reactivate</Button>}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -86,6 +116,10 @@ export function BranchesTab() {
           <Checkbox id="b-pos" labelText="POS integration enabled (accepts transactions from the POS API and auto-closes at the deadline)" checked={form.pos_enabled} onChange={(_e, { checked }) => setForm({ ...form, pos_enabled: checked })} />
           <Checkbox id="b-active" labelText="Active (accepts submissions)" checked={form.active} onChange={(_e, { checked }) => setForm({ ...form, active: checked })} />
         </div>
+      </Modal>
+      <Modal open={!!retire} modalHeading={`Retire ${retire?.name ?? ""}`} primaryButtonText={busy ? "Retiring…" : "Retire branch"} secondaryButtonText="Cancel" onRequestClose={() => setRetire(null)} onRequestSubmit={doRetire} primaryButtonDisabled={busy || retireReason.trim().length < 3} size="sm" danger>
+        <p style={{ marginBottom: 12 }}>Retiring a branch keeps all of its history but: returns every unit of its stock to the Head Office warehouse, cancels dispatches still in transit, deactivates its user accounts and signs them out, and removes it from dashboards, the deadline monitor and the point of sale. It can be reactivated later.</p>
+        <TextInput id="retire-reason" labelText="Reason (recorded in the audit trail)" value={retireReason} onChange={(e) => setRetireReason(e.target.value)} placeholder="e.g. lease ended, consolidated into Gweru" />
       </Modal>
     </>
   );

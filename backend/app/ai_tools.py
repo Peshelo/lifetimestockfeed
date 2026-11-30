@@ -34,8 +34,26 @@ TOOLS: list[dict[str, Any]] = [
     {"type": "function", "function": {"name": "get_pos_live", "description": "Running POS totals today for POS-enabled branches: sales, refunds, by currency, converted total, last sale time.", "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {"name": "list_branches", "description": "Branches with codes, regions, targets, POS flag and managers. Use to map names to ids/codes.", "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {"name": "list_scenario_presets", "description": "Ready-made scenario presets the user can run.", "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {"name": "generate_report", "description": "Produce a formal PDF report the user can download. Kinds: daily (params: date), period (granularity daily|weekly|monthly|annual, date_from, date_to, branch_id?, approved_only?), branch (branch_id, as_of?), board (Head Office only; month 'YYYY-MM', as_of?), submission (submission_id), scenario (levers, horizon_days?, label?). with_ai adds AI commentary sections. Returns a download link to include in 'files'.",
-        "parameters": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["daily", "period", "branch", "board", "submission", "scenario"]}, "params": {"type": "object"}, "with_ai": {"type": "boolean"}}, "required": ["kind"]}}},
+    {"type": "function", "function": {"name": "generate_report", "description": "Produce a formal PDF report the user can download. Kinds: daily (params: date), period (granularity daily|weekly|monthly|annual, date_from, date_to, branch_id?, approved_only?), branch (branch_id, as_of?), board (Head Office only; month 'YYYY-MM', as_of?), submission (submission_id), scenario (levers, horizon_days?, label?), supply (branch_id?, as_of?, days?: stock position, unmet demand, dispatch plan, warehouse production), customers (branch_id?, days?: segments, top and at-risk customers, products by segment), audit (administrators only; date_from, date_to: audit trail and security findings). with_ai adds AI commentary sections. Returns a download link to include in 'files'.",
+        "parameters": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["daily", "period", "branch", "board", "submission", "scenario", "supply", "customers", "audit"]}, "params": {"type": "object"}, "with_ai": {"type": "boolean"}}, "required": ["kind"]}}},
+    {"type": "function", "function": {"name": "get_inventory_position", "description": "Stock on hand per product at a branch (or the Head Office warehouse for Head Office users, branch_id=0), with days of cover, demand rate, status (stockout/shortage/watch/optimal/oversupply/dormant) and suggested dispatch. Use for any stock, inventory, availability or 'do we have' question.",
+        "parameters": {"type": "object", "properties": {"branch_id": {"type": ["integer", "null"], "description": "Branch id, 0 for the warehouse, null for the user's own branch"}}}}},
+    {"type": "function", "function": {"name": "get_replenishment_plan", "description": "Replenishment recommendations across branches and products: which branch needs which product and how many units (target cover + safety stock), which lines are oversupplied, lost revenue from unmet demand, and what the warehouse must produce. Use for supply, restocking, shortage, oversupply, optimal stock and production questions. Returns chart candidates.",
+        "parameters": {"type": "object", "properties": {"branch_id": {"type": ["integer", "null"]}, "status": {"type": ["string", "null"], "enum": ["stockout", "shortage", "watch", "oversupply", "dormant", "optimal", None], "description": "Filter rows by status"}}}}},
+    {"type": "function", "function": {"name": "get_product_performance", "description": "Product sales analytics over a window: units, revenue, margin and share per product; branch × product matrix with affinity index (which branch sells which product more than the network); category mix; recorded stock-outs with lost revenue; slow movers. Use for 'which branch sells most X', product mix, best sellers, demand by branch. Returns chart candidates.",
+        "parameters": {"type": "object", "properties": {"branch_id": {"type": ["integer", "null"]}, "days": {"type": "integer", "minimum": 7, "maximum": 365}, "product": {"type": ["string", "null"], "description": "Optional product name or SKU filter for the matrix"}}}}},
+    {"type": "function", "function": {"name": "get_customer_insights", "description": "Customer analytics: revenue by segment (company, individual, walk-in), repeat rate, top customers, regulars who have gone quiet (at risk), new customers. Use for who-buys-what, company vs individual, loyalty and customer questions. Returns a chart candidate.",
+        "parameters": {"type": "object", "properties": {"branch_id": {"type": ["integer", "null"]}, "days": {"type": "integer", "minimum": 7, "maximum": 365}}}}},
+    {"type": "function", "function": {"name": "query_sales", "description": "Aggregate point-of-sale sales (reporting currency) grouped by day, branch, product, category, customer_type, customer, channel or cashier over a date range, optionally for one product. Returns rows and a chart candidate. Use for till-level questions (receipts, baskets, who bought what).",
+        "parameters": {"type": "object", "properties": {"group_by": {"type": "string", "enum": ["day", "branch", "product", "category", "customer_type", "customer", "channel", "cashier"]}, "date_from": {"type": "string"}, "date_to": {"type": "string"}, "branch_id": {"type": ["integer", "null"]}, "product": {"type": ["string", "null"]}}, "required": ["group_by", "date_from", "date_to"]}}},
+    {"type": "function", "function": {"name": "find_customer", "description": "Look up registered customers by name, phone or reference number and return their purchase history summary (purchases, lifetime revenue, favourite products, last purchase).",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+    {"type": "function", "function": {"name": "get_quotation_insights", "description": "Quotations prepared at the tills over a window: counts, conversion rate, value quoted versus won, products most requested but not bought, quotes lost because stock was short, decline reasons, by branch and customer type. Use for 'what are customers asking for', demand we are not meeting, pricing resistance.",
+        "parameters": {"type": "object", "properties": {"branch_id": {"type": ["integer", "null"]}, "days": {"type": "integer", "minimum": 7, "maximum": 365}}}}},
+    {"type": "function", "function": {"name": "get_feed_flow", "description": "Units of feed produced in-house, bought in from suppliers, distributed to branches and sold, for a date range, in total and by product type. Use for 'how many feeds did we buy/produce/distribute' questions.",
+        "parameters": {"type": "object", "properties": {"date_from": {"type": ["string", "null"]}, "date_to": {"type": ["string", "null"]}}}}},
+    {"type": "function", "function": {"name": "get_security_overview", "description": "Administrators only: authentication activity, access-policy refusals, lockouts, locked and stale accounts and rule-based violation findings for the last N days. Use for audit, security, violations and account questions.",
+        "parameters": {"type": "object", "properties": {"days": {"type": "integer", "minimum": 1, "maximum": 90}}}}},
 ]
 
 
@@ -215,6 +233,128 @@ class ToolRunner:
         self.db.commit()
         self.files.append({"label": rec["title"], "href": rec["href"], "filename": rec["filename"], "pages": rec["pages"]})
         return {"ok": True, "title": rec["title"], "pages": rec["pages"], "href": rec["href"], "filename": rec["filename"], "ai_used": rec["ai_used"], "note": "Include this in the 'files' array of your answer so the user can download it."}
+
+    # ---- inventory, products, customers
+    def get_inventory_position(self, branch_id: int | None = None) -> dict[str, Any]:
+        from .routers.inventory import stock_levels
+
+        bid = branch_id if self.hq else self.user.branch_id
+        out = stock_levels(bid, self.user, self.db)
+        rows = out["rows"]
+        slim = [{k: r.get(k) for k in ("sku", "name", "category", "unit", "price", "on_hand", "in_transit", "days_cover", "daily_rate", "status", "suggested_dispatch", "stock_value")} for r in rows]
+        chart = self._chart({"type": "bar", "title": f"Days of stock cover at {out['location']}", "series": [{"name": "Days cover", "points": [{"x": r["name"], "y": min(float(r["days_cover"] or 0), 120)} for r in rows if r.get("days_cover") is not None][:16]}]})
+        return {"location": out["location"], "location_id": out["location_id"], "rows": slim, "chart_candidates": [chart]}
+
+    def get_replenishment_plan(self, branch_id: int | None = None, status: str | None = None) -> dict[str, Any]:
+        from .supply_analytics import replenishment_plan
+
+        plan = replenishment_plan(self.db, today_local(), self._scope(branch_id))
+        rows = plan["rows"]
+        if status:
+            rows = [r for r in rows if r["status"] == status]
+        cids = []
+        if plan["by_branch"]:
+            cids.append(self._chart({"type": "bar", "title": f"Lost revenue from unmet demand by branch, 28 days ({self.cur})", "series": [{"name": "Lost revenue", "points": [{"x": b["branch"], "y": b["lost_revenue_28d"]} for b in plan["by_branch"]]}]}))
+            cids.append(self._chart({"type": "bar", "title": "Units to dispatch by branch", "series": [{"name": "Units", "points": [{"x": b["branch"], "y": b["units_to_dispatch"]} for b in plan["by_branch"]]}]}))
+        return {"as_of": plan["as_of"], "method": f"EWMA demand incl. unmet, {plan['lead_time_days']}-day lead, 90% service level", "summary": plan["summary"], "by_branch": plan["by_branch"],
+                "rows": [{k: r[k] for k in ("branch", "product", "sku", "status", "on_hand", "in_transit", "daily_rate", "days_cover", "unmet_28d", "trend_pct", "suggested_dispatch", "excess_units", "lost_revenue_28d")} for r in rows[:60]],
+                "warehouse": [w for w in plan["warehouse"] if w["shortfall"] > 0 or w["production_needed_14d"] > 0][:20], "chart_candidates": cids}
+
+    def get_product_performance(self, branch_id: int | None = None, days: int = 90, product: str | None = None) -> dict[str, Any]:
+        from .supply_analytics import product_performance
+
+        perf = product_performance(self.db, today_local(), int(days or 90), self._scope(branch_id))
+        matrix = perf["matrix"]
+        if product:
+            q = product.lower()
+            matrix = [m for m in matrix if q in m["product"].lower() or q in m["sku"].lower()]
+        cids = [self._chart({"type": "bar", "title": f"Revenue by product, last {perf['window_days']} days ({self.cur})", "series": [{"name": "Revenue", "points": [{"x": p["product"], "y": p["revenue"]} for p in perf["products"][:12]]}]})]
+        if product and matrix:
+            cids.append(self._chart({"type": "bar", "title": f"{matrix[0]['product']}: units by branch", "series": [{"name": "Units", "points": [{"x": m["branch"], "y": m["units"]} for m in sorted(matrix, key=lambda m: -m['units'])]}]}))
+        if perf["category_mix"]:
+            cids.append(self._chart({"type": "donut", "title": "Revenue by product category", "series": [{"name": "Category", "points": [{"x": c["category"], "y": c["revenue"]} for c in perf["category_mix"]]}]}))
+        return {"window_days": perf["window_days"], "total_revenue": perf["total_revenue"], "products": perf["products"][:25], "matrix": matrix[:80], "product_leaders": perf["product_leaders"][:20], "branch_top": perf["branch_top"], "category_mix": perf["category_mix"],
+                "stockouts": perf["stockouts"][:15], "lost_revenue": perf["lost_revenue"], "slow_movers": perf["slow_movers"][:10], "chart_candidates": cids}
+
+    def get_customer_insights(self, branch_id: int | None = None, days: int = 90) -> dict[str, Any]:
+        from .supply_analytics import customer_insights
+
+        ci = customer_insights(self.db, today_local(), int(days or 90), self._scope(branch_id))
+        ci["chart_candidates"] = [self._chart({"type": "donut", "title": "Revenue by customer segment", "series": [{"name": "Segment", "points": [{"x": s["segment"], "y": s["revenue"]} for s in ci["segments"]]}]})]
+        return ci
+
+    def query_sales(self, group_by: str, date_from: str, date_to: str, branch_id: int | None = None, product: str | None = None) -> dict[str, Any]:
+        from .models import Customer, Sale, SaleLine, SaleStatus
+
+        f, t = self._date(date_from, today_local() - timedelta(days=29)), self._date(date_to, today_local())
+        scope = self._scope(branch_id)
+        line_level = group_by in ("product", "category")
+        if line_level:
+            key = SaleLine.product_name if group_by == "product" else SaleLine.revenue_category
+            stmt = select(key, func.sum(SaleLine.line_total_reporting), func.sum(SaleLine.quantity)).join(Sale, Sale.id == SaleLine.sale_id)
+        else:
+            key = {"day": Sale.business_date, "branch": Branch.name, "customer_type": Customer.customer_type, "customer": Customer.name, "channel": Sale.payment_channel, "cashier": Sale.cashier_name}[group_by]
+            stmt = select(key, func.sum(Sale.total_reporting), func.count(Sale.id))
+            if group_by == "branch":
+                stmt = stmt.join(Branch, Branch.id == Sale.branch_id)
+            if group_by in ("customer_type", "customer"):
+                stmt = stmt.join(Customer, Customer.id == Sale.customer_id, isouter=True)
+        stmt = stmt.where(Sale.status == SaleStatus.completed, Sale.business_date >= f, Sale.business_date <= t)
+        if scope is not None:
+            stmt = stmt.where(Sale.branch_id == scope)
+        if product:
+            if not line_level:
+                stmt = stmt.join(SaleLine, SaleLine.sale_id == Sale.id)
+            stmt = stmt.where((SaleLine.product_name.ilike(f"%{product}%")) | (SaleLine.sku.ilike(f"%{product}%")))
+        rows = [{"group": (k.value if hasattr(k, "value") else (str(k) if k is not None else "Walk-in")), "value": round(float(v or 0), 2), "count": float(n or 0)} for k, v, n in self.db.execute(stmt.group_by(key).order_by(func.sum(SaleLine.line_total_reporting if line_level else Sale.total_reporting).desc())).all()]
+        rows = rows[:40] if group_by != "day" else sorted(rows, key=lambda r: r["group"])
+        cid = self._chart({"type": "line" if group_by == "day" else ("donut" if group_by in ("customer_type", "channel", "category") else "bar"), "title": f"Sales by {group_by} {f} to {t} ({self.cur}){' · ' + product if product else ''}", "series": [{"name": "Revenue", "points": [{"x": r["group"], "y": r["value"]} for r in rows]}]})
+        return {"group_by": group_by, "date_from": str(f), "date_to": str(t), "count_meaning": "units" if line_level else "sales", "rows": rows, "total": round(sum(r["value"] for r in rows), 2), "chart_candidates": [cid]}
+
+    def find_customer(self, query: str) -> dict[str, Any]:
+        from .models import Customer
+        from .supply_analytics import customer_history
+
+        like = f"%{query.strip()}%"
+        rows = self.db.scalars(select(Customer).where(Customer.active.is_(True), (Customer.name.ilike(like)) | (Customer.phone.ilike(like)) | (Customer.reference_number.ilike(like))).order_by(Customer.name).limit(5)).all()
+        out = []
+        for c in rows:
+            h = customer_history(self.db, c, limit=8)
+            if not self.hq:
+                h["recent_sales"] = [s for s in h["recent_sales"] if s["branch"] == (self.user.branch.name if self.user.branch else None)]
+            out.append({"id": c.id, "name": c.name, "type": c.customer_type.value, "phone": c.phone, "home_branch": c.branch.name if c.branch else None, **h, "href": f"/customers?id={c.id}"})
+        return {"matches": out}
+
+    def get_quotation_insights(self, branch_id: int | None = None, days: int = 90) -> dict[str, Any]:
+        from .routers.quotations import _analytics
+
+        a = _analytics(self.db, today_local(), int(days or 90), self._scope(branch_id))
+        cids = []
+        if a["products"]:
+            cids.append(self._chart({"type": "bar", "title": "Units quoted vs won by product", "series": [{"name": "Quoted", "points": [{"x": p["product"], "y": p["units_quoted"]} for p in a["products"][:10]]}, {"name": "Won", "points": [{"x": p["product"], "y": p["units_won"]} for p in a["products"][:10]]}]}))
+        a["chart_candidates"] = cids
+        return a
+
+    def get_feed_flow(self, date_from: str | None = None, date_to: str | None = None) -> dict[str, Any]:
+        from .supply_analytics import feed_flow
+
+        t = self._date(date_to, today_local())
+        f = self._date(date_from, t.replace(day=1))
+        flow = feed_flow(self.db, f, t, None if self.hq else self.user.branch_id)
+        flow["chart_candidates"] = [self._chart({"type": "bar", "title": f"Feed flow {f} to {t} (units)", "series": [{"name": k.title(), "points": [{"x": c["category"], "y": c[k]} for c in flow["by_category"]]} for k in ("produced", "bought", "distributed", "sold")]})]
+        flow["by_product"] = flow["by_product"][:25]
+        return flow
+
+    def get_security_overview(self, days: int = 7) -> dict[str, Any]:
+        from .models import Role
+        from .routers.security import overview
+
+        if self.user.role != Role.admin:
+            return {"error": "Security information is restricted to administrators"}
+        o = overview(int(days or 7), self.user, self.db)
+        o["accounts"] = [{k: a[k] for k in ("username", "full_name", "role", "branch", "active", "locked", "failed_logins", "last_login_at", "online")} for a in o["accounts"]]
+        o["chart_candidates"] = [self._chart({"type": "line", "title": "Sign-ins, failures and refused requests per day", "series": [{"name": n, "points": [{"x": d["date"], "y": d[k]} for d in o["activity"]]} for n, k in (("Sign-ins", "logins"), ("Failed", "failed"), ("Denied", "denied"))]})]
+        return o
 
     def execute(self, name: str, args: dict[str, Any]) -> Any:
         fn = getattr(self, name, None)

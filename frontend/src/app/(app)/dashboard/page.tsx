@@ -174,6 +174,15 @@ function HeadOfficeDashboard() {
         <Tile small label="Connected now" value={data ? `${data.presence.connections}` : <SkeletonText />} foot={data && <span>{data.presence.branches_online.length} branches · {data.presence.head_office_online} Head Office</span>} />
       </section>
 
+      {data?.feeds && (
+        <section className="brms-grid" aria-label="Feed flow" style={{ marginTop: -16 }}>
+          <Tile small label={`Feeds produced · ${data.feeds.period}`} value={`${Math.round(data.feeds.produced).toLocaleString()} units`} foot={<span>made in-house at the Ruwa plant</span>} />
+          <Tile small label="Feeds bought in" value={`${Math.round(data.feeds.bought).toLocaleString()} units`} foot={<span>{data.feeds.bought_share_pct}% of intake · {money(data.feeds.bought_value, cur)} at cost</span>} />
+          <Tile small label="Distributed to branches" value={`${Math.round(data.feeds.distributed).toLocaleString()} units`} foot={<span>dispatched from the warehouse{data.feeds.top_categories[0] ? ` · most: ${data.feeds.top_categories[0].category}` : ""}</span>} />
+          <Tile small label="Sold at branches" value={`${Math.round(data.feeds.sold).toLocaleString()} units`} foot={<span>{money(data.feeds.sold_value, cur)} · <Link href="/inventory">stock position</Link></span>} />
+        </section>
+      )}
+
       <section className="brms-two-col">
         <div className="brms-panel">
           <h3 className="brms-panel__title">Branch submissions · {fmtDate(date)}</h3>

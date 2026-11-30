@@ -15,6 +15,8 @@ export interface Branch {
   pos_enabled: boolean;
   active: boolean;
   opened_on?: string | null;
+  retired_on?: string | null;
+  retire_reason?: string | null;
 }
 
 export interface User {
@@ -167,6 +169,7 @@ export interface Dashboard {
   rows: BranchRow[];
   trend: TrendPoint[];
   presence: Presence;
+  feeds?: { period: string; produced: number; bought: number; distributed: number; sold: number; intake: number; bought_share_pct: number; sold_value: number; bought_value: number; top_categories: { category: string; produced: number; bought: number; distributed: number; sold: number }[] } | null;
 }
 
 export interface ReportRow {
@@ -245,6 +248,8 @@ export interface Config {
   currencies: string[];
   categories: string[];
   channels: string[];
+  product_categories?: string[];
+  units?: string[];
   deadline_time: string;
   pos_auto_close: boolean;
   require_source_reference: boolean;

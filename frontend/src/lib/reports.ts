@@ -20,7 +20,7 @@ export interface ReportKind {
   kind: string;
   title: string;
   desc: string;
-  roles: "all" | "hq";
+  roles: "all" | "hq" | "admin";
   params: string[];
 }
 

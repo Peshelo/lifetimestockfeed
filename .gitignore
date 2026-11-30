@@ -34,3 +34,8 @@ docs/node_modules/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated documents (kept out of the public repository)
+docs/*.docx
+docs/*.pdf
+docs/sample-*.jpg

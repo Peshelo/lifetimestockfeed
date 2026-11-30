@@ -40,15 +40,17 @@ row and previewed; nothing is written until it passes and you commit.
 ### Demo data (evaluation only)
 
 Either set `BRMS_DEMO_SEED=true` in `backend/.env` before the first start, or choose **Load demo data instead** on
-the setup wizard. This creates a demo organisation, five branches (Harare and Bulawayo on a POS feed), six months of
-multi-currency submissions, ZWG/ZAR rate history and a live POS feed for today. Delete `backend/brms.db` to start over.
+the setup wizard. This creates the demo organisation (Lifetime Stock Feeds, Ruwa Industrial Area), six POS-enabled branches (Hatcliffe,
+Makoni, Domboshava, Bindura, Glendale, Dema), the company's 15-line price list (produced and bought-in), 480 customers,
+six months of till sales with the revenue submissions that aggregate them, quotations, dispatches, production runs and
+purchases, unmet-demand records, ZWG/ZAR rate history and a live POS feed for today. Delete `backend/brms.db` to start over.
 
 | Username | Role | Password |
 | --- | --- | --- |
 | `admin` | System administrator | `Admin@2026` |
 | `finance`, `reviewer2` | Head Office finance reviewer | `Finance@2026` |
 | `management` | Head Office management (read-only) | `Manage@2026` |
-| `harare`, `bulawayo`, `mutare`, `gweru`, `masvingo` | Branch user | `Branch@2026` |
+| `hatcliffe`, `makoni`, `domboshava`, `bindura`, `glendale`, `dema` | Branch user | `Branch@2026` |
 
 Change these before any real use.
 
@@ -142,6 +144,43 @@ Change these before any real use.
 - **Audit trail and notifications**: time-stamped record of sign-ins, submissions, amendments, reviews,
   reconciliations, rate captures, imports, API keys and administration, with IP address; in-app notifications.
 - **Print**: every page has a print stylesheet; reports, submissions and analytics print with the organisation letterhead.
+
+## Inventory, point of sale, customers and security (v6)
+
+The organisation produces stock feed (and sells stock medicine, supplements and equipment) through its branches. Each branch
+sells from its own inventory on the built-in **point of sale** (`/pos`); Head Office produces into a warehouse and dispatches
+to branches (`/inventory`). Every sale updates Head Office in real time and is mirrored into the POS feed, so the existing
+day-close, review and auto-close flow is unchanged.
+
+| Area | Where | Notes |
+| --- | --- | --- |
+| Products | Inventory → Products (Head Office) | SKU, category, unit, price and cost in the reporting currency, revenue category for the daily return, target cover days, minimum stock, picture |
+| Warehouse production | Inventory → Production | Production runs add finished goods to location 0 (Head Office warehouse) |
+| Dispatch and receipt | Inventory → Dispatches / Deliveries | Finance dispatches (`DN-…` references); the branch receives, recording short deliveries; cancel returns units to the warehouse |
+| Point of sale | `/pos` | Catalogue with live stock badges, prices converted at the rate in force, cart, customer lookup or quick registration (individual / company), discount, payment method and reference, receipt, void with reason, close the day |
+| Unmet demand | POS (out-of-stock card) and Inventory → Unmet demand | Requests the branch could not supply are recorded and count towards demand |
+| Replenishment | Inventory → Replenishment | EWMA demand (sales + unmet) over 28 days, 3-day lead time, 90% service level; statuses out of stock / shortage / watch / optimal / oversupplied / dormant; tick lines to create dispatches; warehouse production needs |
+| Product and customer analytics | Analytics → Products, supply and customers; `/customers` | Revenue by product, category mix, branch × product affinity index, where each product sells best, slow movers, customer segments (company / individual / walk-in), repeat rate, top and at-risk customers |
+| Branch lifecycle | Administration → Branches | Retire returns remaining stock to the warehouse, cancels in-transit dispatches, deactivates and signs out the branch accounts; reactivate later |
+| Access control | `backend/app/permissions.py`, `frontend/src/lib/routes.ts` | One policy table enforced by an API middleware (denials audited as `security.denied`), the Next.js middleware (role cookie) and a client route guard; navigation shows only links the role may open |
+| Account security | Administration → Security & audit | 5 failed sign-ins lock an account for 15 minutes; administrators lock/unlock, issue temporary passwords and sign accounts out everywhere (token version) |
+| Violation detection | Administration → Security & audit; report kind `audit` | Rules R1–R11: brute force, access outside role, after-hours sign-in, reopened approvals, reconciliation variance > 5%, segregation of duties, frequent voids, large write-offs, repeated amendments, expired API keys, lockouts |
+| Reports | Report centre and Revi | New PDF kinds: `supply`, `customers`, `audit` (administrators) |
+| Assistant | Revi | New tools: inventory position, replenishment plan, product performance, customer insights, sales queries, customer lookup, security overview (administrators) |
+
+Smoke test against a running backend with the demo seed: `python backend/smoke_inventory.py`.
+
+### Quotations, receipts and feed flow (v7)
+
+| Area | Where | Notes |
+| --- | --- | --- |
+| Receipts | POS → Print receipt (PDF); `/api/sales/{id}/receipt.pdf` | 80 mm thermal format with letterhead, also prints on A4; customer or merchant copy |
+| Quotations | POS → Quotation PDF; `/quotations`; `/api/quotations` | Saved with the stock position at the time of quoting; convert to a sale at quoted prices, or mark declined with a reason; analytics of units quoted vs won, stock-short quotes, decline reasons, by branch and customer type |
+| Stock intake | Inventory → Production → Record intake | Produced in-house (PB-…) or bought from a supplier (PO-…); products carry a sourcing and usual supplier |
+| Feed flow | Dashboard tiles; Analytics; `/api/inventory/flow` | Units produced, bought, distributed to branches and sold, by product type; feed categories counted separately from chicks, medicines and equipment |
+| Till sales by client | Submission detail and submission statement PDF | Currency, client, product, quantity, unit price, total, receipt |
+
+Documents: `docs/BRMS User Manual.docx`, `docs/BRMS Academic Report.docx` (built by `docs/build_*_docx.js` on `docs/docx_helpers.js`), screenshots by `docs/shoot_screens.py`, figures by `docs/make_report_figures.py` and `docs/make_flow_diagrams.py`.
 
 ## Layout
 

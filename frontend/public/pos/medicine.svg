@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120">
+  <rect width="160" height="120" fill="#f4f4f4"/>
+  <rect x="60" y="30" width="40" height="72" rx="6" fill="#0f62fe"/>
+  <rect x="66" y="18" width="28" height="14" rx="2" fill="#002d9c"/>
+  <rect x="64" y="50" width="32" height="30" rx="2" fill="#ffffff"/>
+  <path d="M80 56 v18 M71 65 h18" stroke="#da1e28" stroke-width="5"/>
+  <text x="80" y="110" font-family="IBM Plex Sans, Arial, sans-serif" font-size="8" text-anchor="middle" fill="#525252">STOCK MEDICINE</text>
+</svg>

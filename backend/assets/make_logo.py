@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 BLUE = (15, 98, 254)
+GREEN = (36, 161, 72)
 INK = (22, 22, 22)
 GOLD = (241, 194, 27)
 WHITE = (255, 255, 255)
@@ -33,7 +34,7 @@ def mark(size: int = 256) -> Image.Image:
     """Square mark: blue tile with three rising bars (branches) and a gold coin. Self-contained, works on any background."""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=size // 8, fill=BLUE)
+    d.rounded_rectangle((0, 0, size - 1, size - 1), radius=size // 8, fill=GREEN)
     pad = size * 0.18
     base = size - pad
     bw = size * 0.14
@@ -49,14 +50,14 @@ def mark(size: int = 256) -> Image.Image:
 
 
 def lockup(dark_surface: bool, height: int = 320) -> Image.Image:
-    """Mark + 'ZMB Holdings' wordmark + descriptor, canvas sized to the text so nothing is cropped."""
+    """Mark + 'Lifetime Stock Feeds' wordmark + descriptor, canvas sized to the text so nothing is cropped."""
     h = height
     f_bold = font(int(h * 0.40))
     f_reg = font(int(h * 0.40), bold=False)
     f_small = font(int(h * 0.125), bold=False)
     probe = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    w_zmb = probe.textlength("ZMB", font=f_bold)
-    w_hold = probe.textlength("Holdings", font=f_reg)
+    w_zmb = probe.textlength("Lifetime", font=f_bold)
+    w_hold = probe.textlength("Stock Feeds", font=f_reg)
     w_desc = probe.textlength("ZIMBABWE MULTI-BRANCH HOLDINGS (PVT) LTD", font=f_small)
     mark_size = int(h * 0.82)
     gap = int(h * 0.22)
@@ -70,9 +71,9 @@ def lockup(dark_surface: bool, height: int = 320) -> Image.Image:
     accent = (120, 169, 255) if dark_surface else BLUE
     desc = LIGHTGREY if dark_surface else GREY
     y_word = int(h * 0.14)
-    d.text((x, y_word), "ZMB", font=f_bold, fill=word)
-    d.text((x + w_zmb + int(h * 0.09), y_word), "Holdings", font=f_reg, fill=accent)
-    d.text((x + int(h * 0.01), int(h * 0.64)), "ZIMBABWE MULTI-BRANCH HOLDINGS (PVT) LTD", font=f_small, fill=desc)
+    d.text((x, y_word), "Lifetime", font=f_bold, fill=word)
+    d.text((x + w_zmb + int(h * 0.09), y_word), "Stock Feeds", font=f_reg, fill=accent)
+    d.text((x + int(h * 0.01), int(h * 0.64)), "LIFETIME STOCK FEEDS (PVT) LTD  ·  FEED · MEDICINE · SUPPLY", font=f_small, fill=desc)
     return img
 
 

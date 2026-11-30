@@ -63,6 +63,8 @@ class Branch(Base):
     pos_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     opened_on: Mapped[date | None] = mapped_column(Date)
+    retired_on: Mapped[date | None] = mapped_column(Date)
+    retire_reason: Mapped[str | None] = mapped_column(String(240))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     users: Mapped[list["User"]] = relationship(back_populates="branch")
@@ -83,6 +85,11 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # account security
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # bump to sign the user out everywhere
+    last_login_ip: Mapped[str | None] = mapped_column(String(64))
 
     branch: Mapped[Branch | None] = relationship(back_populates="users")
 
@@ -229,6 +236,7 @@ class PosTransaction(Base):
     terminal_id: Mapped[str | None] = mapped_column(String(64))
     cashier: Mapped[str | None] = mapped_column(String(120))
     items: Mapped[list | None] = mapped_column(JSON)
+    sale_id: Mapped[int | None] = mapped_column(Integer, index=True)  # set when the sale was rung up on the built-in point of sale
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     branch: Mapped[Branch] = relationship()
@@ -346,3 +354,308 @@ class GeneratedReport(Base):
     ai_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="page")  # page | assistant | api
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# =====================================================================================
+# Products, inventory, point of sale and customers
+# =====================================================================================
+HQ_LOCATION = 0  # location_id of the Head Office warehouse (branches use their branch id)
+
+
+class MovementType(str, enum.Enum):
+    opening = "opening"            # opening balance / import
+    production = "production"      # produced into the HQ warehouse
+    dispatch = "dispatch"          # left HQ for a branch (in transit)
+    receipt = "receipt"            # received at the branch
+    sale = "sale"                  # sold at the point of sale
+    sale_void = "sale_void"        # sale voided, stock restored
+    adjustment = "adjustment"      # stock count correction (signed)
+    write_off = "write_off"        # damaged / expired
+    return_to_hq = "return_to_hq"  # branch stock returned (e.g. on retirement)
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sku: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False, default="Poultry feed")
+    unit: Mapped[str] = mapped_column(String(16), nullable=False, default="bag")   # bag | litre | kg | unit
+    pack_size: Mapped[str | None] = mapped_column(String(32))                       # e.g. "50 kg"
+    price: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)   # selling price, reporting currency
+    cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)    # production / purchase cost, reporting currency
+    revenue_category: Mapped[str] = mapped_column(String(64), nullable=False, default="Feed sales")  # submission line category
+    reorder_days_cover: Mapped[int] = mapped_column(Integer, nullable=False, default=14)
+    min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    icon: Mapped[str | None] = mapped_column(String(32))  # picture key used by the point of sale
+    description: Mapped[str | None] = mapped_column(Text)
+    sourcing: Mapped[str] = mapped_column(String(16), nullable=False, default="produced")  # produced | bought
+    supplier: Mapped[str | None] = mapped_column(String(120))                             # usual supplier for bought-in lines
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class StockBalance(Base):
+    """Quantity on hand per product per location (0 = Head Office warehouse)."""
+
+    __tablename__ = "stock_balances"
+    __table_args__ = (UniqueConstraint("product_id", "location_id", name="uq_stock_product_location"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    location_id: Mapped[int] = mapped_column(Integer, nullable=False, default=HQ_LOCATION, index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    product: Mapped[Product] = relationship()
+
+
+class StockMovement(Base):
+    """Immutable stock ledger: every change of a balance, with the balance after the change."""
+
+    __tablename__ = "stock_movements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    location_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    movement_type: Mapped[MovementType] = mapped_column(Enum(MovementType), nullable=False, index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)  # signed
+    balance_after: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    reference: Mapped[str | None] = mapped_column(String(64), index=True)
+    note: Mapped[str | None] = mapped_column(String(240))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    transfer_id: Mapped[int | None] = mapped_column(ForeignKey("stock_transfers.id"))
+    sale_id: Mapped[int | None] = mapped_column(ForeignKey("sales.id"))
+
+    product: Mapped[Product] = relationship()
+
+
+class ProductionBatch(Base):
+    """Stock intake into the warehouse: a production run (source=produced) or a purchase from a supplier (source=bought)."""
+
+    __tablename__ = "production_batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_no: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    produced_on: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="produced")  # produced | bought
+    supplier: Mapped[str | None] = mapped_column(String(120))
+    reference: Mapped[str | None] = mapped_column(String(64))  # supplier invoice / GRN
+    note: Mapped[str | None] = mapped_column(String(240))
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    product: Mapped[Product] = relationship()
+
+
+class TransferStatus(str, enum.Enum):
+    dispatched = "dispatched"
+    received = "received"
+    cancelled = "cancelled"
+
+
+class StockTransfer(Base):
+    """A dispatch of stock from the Head Office warehouse to a branch."""
+
+    __tablename__ = "stock_transfers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reference: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), nullable=False, index=True)
+    status: Mapped[TransferStatus] = mapped_column(Enum(TransferStatus), nullable=False, default=TransferStatus.dispatched, index=True)
+    note: Mapped[str | None] = mapped_column(String(240))
+    dispatched_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    dispatched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    received_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    branch: Mapped[Branch] = relationship()
+    lines: Mapped[list["StockTransferLine"]] = relationship(back_populates="transfer", cascade="all, delete-orphan", order_by="StockTransferLine.id")
+
+
+class StockTransferLine(Base):
+    __tablename__ = "stock_transfer_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    transfer_id: Mapped[int] = mapped_column(ForeignKey("stock_transfers.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    quantity_received: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+
+    transfer: Mapped[StockTransfer] = relationship(back_populates="lines")
+    product: Mapped[Product] = relationship()
+
+
+class CustomerType(str, enum.Enum):
+    individual = "individual"
+    company = "company"
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_type: Mapped[CustomerType] = mapped_column(Enum(CustomerType), nullable=False, default=CustomerType.individual, index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    phone: Mapped[str | None] = mapped_column(String(40), index=True)
+    email: Mapped[str | None] = mapped_column(String(200))
+    reference_number: Mapped[str | None] = mapped_column(String(64))  # national ID or company registration number
+    tax_number: Mapped[str | None] = mapped_column(String(64))
+    address: Mapped[str | None] = mapped_column(String(240))
+    city: Mapped[str | None] = mapped_column(String(120))
+    branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"), index=True)  # home branch (where first registered)
+    notes: Mapped[str | None] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    branch: Mapped[Branch | None] = relationship()
+
+
+class SaleStatus(str, enum.Enum):
+    completed = "completed"
+    voided = "voided"
+
+
+class Sale(Base):
+    """A till transaction rung up on the branch point of sale (or posted by an integrated POS with line items)."""
+
+    __tablename__ = "sales"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    receipt_no: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), nullable=False, index=True)
+    business_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    cashier_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    cashier_name: Mapped[str | None] = mapped_column(String(120))
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    fx_rate: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=1)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)       # native, before discount
+    discount: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)       # native
+    total: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)          # native, after discount
+    total_reporting: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)
+    cost_reporting: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)
+    payment_channel: Mapped[str] = mapped_column(String(64), nullable=False)
+    payment_reference: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[SaleStatus] = mapped_column(Enum(SaleStatus), nullable=False, default=SaleStatus.completed, index=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    void_reason: Mapped[str | None] = mapped_column(String(240))
+    note: Mapped[str | None] = mapped_column(String(240))
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="pos")  # pos | api
+    terminal_id: Mapped[str | None] = mapped_column(String(64))
+
+    branch: Mapped[Branch] = relationship()
+    customer: Mapped[Customer | None] = relationship()
+    cashier: Mapped[User | None] = relationship(foreign_keys=[cashier_id])
+    lines: Mapped[list["SaleLine"]] = relationship(back_populates="sale", cascade="all, delete-orphan", order_by="SaleLine.id")
+
+
+class SaleLine(Base):
+    __tablename__ = "sale_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sale_id: Mapped[int] = mapped_column(ForeignKey("sales.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(32), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    revenue_category: Mapped[str] = mapped_column(String(64), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)           # native currency
+    line_total: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False)           # native
+    line_total_reporting: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False)
+    unit_cost_reporting: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=0)
+
+    sale: Mapped[Sale] = relationship(back_populates="lines")
+    product: Mapped[Product] = relationship()
+
+
+class StockoutLog(Base):
+    """Demand that could not be met: a customer asked for a product the branch did not have."""
+
+    __tablename__ = "stockout_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    business_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    quantity_requested: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    note: Mapped[str | None] = mapped_column(String(240))
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    product: Mapped[Product] = relationship()
+    branch: Mapped[Branch] = relationship()
+    customer: Mapped[Customer | None] = relationship()
+
+
+class QuotationStatus(str, enum.Enum):
+    open = "open"
+    converted = "converted"   # became a sale
+    declined = "declined"     # customer did not buy (reason recorded)
+    expired = "expired"
+
+
+class Quotation(Base):
+    """A priced offer prepared at the till. Quotations capture what customers ask for, whether or not they buy,
+    so demand can be analysed beyond completed sales."""
+
+    __tablename__ = "quotations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quote_no: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    branch_id: Mapped[int] = mapped_column(ForeignKey("branches.id"), nullable=False, index=True)
+    business_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    prepared_by: Mapped[str | None] = mapped_column(String(120))
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), index=True)
+    customer_name: Mapped[str | None] = mapped_column(String(160))   # free text when the customer is not registered
+    customer_phone: Mapped[str | None] = mapped_column(String(40))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    fx_rate: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=1)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)
+    discount: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)
+    total: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)
+    total_reporting: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False, default=0)
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[QuotationStatus] = mapped_column(Enum(QuotationStatus), nullable=False, default=QuotationStatus.open, index=True)
+    note: Mapped[str | None] = mapped_column(String(240))
+    outcome_reason: Mapped[str | None] = mapped_column(String(240))  # why it was declined (price, stock, competitor, ...)
+    stock_short: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # at least one line could not be supplied when quoted
+    converted_sale_id: Mapped[int | None] = mapped_column(ForeignKey("sales.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    branch: Mapped[Branch] = relationship()
+    customer: Mapped[Customer | None] = relationship()
+    lines: Mapped[list["QuotationLine"]] = relationship(back_populates="quotation", cascade="all, delete-orphan", order_by="QuotationLine.id")
+
+
+class QuotationLine(Base):
+    __tablename__ = "quotation_lines"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quotation_id: Mapped[int] = mapped_column(ForeignKey("quotations.id"), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(32), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)      # native currency
+    line_total: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False)
+    line_total_reporting: Mapped[Decimal] = mapped_column(Numeric(16, 2), nullable=False)
+    on_hand_at_quote: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+
+    quotation: Mapped[Quotation] = relationship(back_populates="lines")
+    product: Mapped[Product] = relationship()

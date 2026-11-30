@@ -1,0 +1,208 @@
+"""Additional report kinds: supply and replenishment, product and customer performance, and the audit / security report."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from . import ai
+from .config import TZ
+from .models import HQ_ROLES, AuditLog, Branch, Role, User
+from reportlab.lib.units import mm
+
+from .pdf_engine import PdfReport, chart_bar, chart_donut, chart_line
+from .services import load_config, today_local
+from .supply_analytics import customer_insights, product_performance, replenishment_plan
+
+
+def _letterhead(db: Session) -> dict[str, Any]:
+    from .routers.reports import letterhead as lh
+
+    return lh(db)
+
+
+def _scope(user: User, requested: int | None) -> int | None:
+    return requested if user.role in HQ_ROLES else user.branch_id
+
+
+def _ai(with_ai: bool, kind: str, payload: dict[str, Any], org: str, cur: str, instructions: str) -> tuple[str, str | None]:
+    if not (with_ai and ai.enabled()):
+        return "", None
+    try:
+        return ai.summarise(kind, payload, org, cur, instructions)
+    except HTTPException as e:
+        return f"_AI commentary unavailable: {e.detail}_", None
+
+
+def _m(v: Any, cur: str) -> str:
+    return f"{cur} {Decimal(str(v or 0)):,.2f}"
+
+
+STATUS_LABEL = {"stockout": "Out of stock", "shortage": "Shortage", "watch": "Watch", "optimal": "Optimal", "oversupply": "Oversupplied", "dormant": "Dormant stock", "none": "—"}
+
+
+# ---------------------------------------------------------------- supply & replenishment
+def build_supply(db: Session, user: User, params: dict[str, Any], with_ai: bool) -> tuple[PdfReport, dict[str, Any]]:
+    bid = _scope(user, params.get("branch_id"))
+    as_of = date.fromisoformat(params["as_of"]) if params.get("as_of") else today_local()
+    cfg = load_config(db)
+    cur = cfg.reporting_currency
+    plan = replenishment_plan(db, as_of, bid)
+    perf = product_performance(db, as_of, int(params.get("days") or 28), bid)
+    branch = db.get(Branch, bid) if bid else None
+    scope_name = branch.name if branch else "All branches"
+    r = PdfReport(title=f"Supply and replenishment report{' · ' + branch.name if branch else ''}", subtitle=f"Demand window {plan['window_days']} days to {as_of:%d %B %Y}", letterhead=_letterhead(db), prepared_by=user.full_name, scope=scope_name)
+    s = plan["summary"]
+    compact = {"summary": s, "by_branch": plan["by_branch"], "urgent": [x for x in plan["rows"] if x["status"] in ("stockout", "shortage")][:25], "oversupply": [x for x in plan["rows"] if x["status"] == "oversupply"][:15],
+               "warehouse_shortfalls": [w for w in plan["warehouse"] if w["shortfall"] > 0][:15], "top_products": perf["products"][:10], "stockouts": perf["stockouts"][:10], "leaders": perf["product_leaders"][:10]}
+    narrative, model = _ai(with_ai, "inventory", compact, cfg.organisation_name, cur,
+                           "You are the supply planner. Write the replenishment brief for the operations manager: where stock-outs are costing sales, which branches need which products first and how many units, where stock is tied up in oversupply and what to do about it, what the warehouse must produce in the next 14 days, and the demand shifts behind these numbers. Be concrete with branch names, products and quantities. Use the reporting currency for values.")
+    r.cover([("Scope", scope_name), ("As of", f"{as_of:%d %B %Y}"), ("Method", f"EWMA demand (sold + unmet), {plan['lead_time_days']}-day lead time, {int(plan['service_level'] * 100)}% service level"), ("Prepared by", user.full_name)],
+            [f"**{s.get('stockout', 0)}** product-branch lines out of stock, **{s.get('shortage', 0)}** short, **{s.get('oversupply', 0)}** oversupplied", f"Lost revenue from unmet demand (28 days): **{_m(s['lost_revenue_28d'], cur)}**", f"Suggested dispatch: **{s['units_to_dispatch']:,.0f} units**; excess stock value **{_m(s['excess_value'], cur)}**"])
+    r.h1("1. Position at a glance")
+    r.kpis([("Out of stock", str(s.get("stockout", 0)), "branch × product lines"), ("Shortage (< 7 days)", str(s.get("shortage", 0)), "lines"), ("Oversupplied (> 35 days)", str(s.get("oversupply", 0)), f"value {_m(s['excess_value'], cur)}"), ("Lost revenue, 28 d", _m(s["lost_revenue_28d"], cur), "from recorded unmet demand"),
+            ("Units to dispatch", f"{s['units_to_dispatch']:,.0f}", "to reach target cover"), ("Branches short", str(s.get("branches_short", 0)), "with at least one stock-out or shortage"), ("Warehouse shortfalls", str(s.get("production_shortfall_skus", 0)), "SKUs needing production"), ("Dormant lines", str(s.get("dormant", 0)), "stock with no sales in 28 days")])
+    if narrative:
+        r.h2("Planner's brief")
+        r.markdown(narrative)
+        r.note(f"Brief generated by {model}.")
+    r.h1("2. Branch summary")
+    r.table(["Branch", "Short lines", "Oversupplied", "Units to dispatch", f"Lost revenue 28 d ({cur})", f"Stock value ({cur})"], [[b["branch"], b["shortages"], b["oversupplied"], b["units_to_dispatch"], b["lost_revenue_28d"], b["stock_value"]] for b in plan["by_branch"]], numeric_from=1)
+    if plan["by_branch"]:
+        r.image(chart_bar([b["code"] for b in plan["by_branch"]], [b["lost_revenue_28d"] for b in plan["by_branch"]], title=f"Lost revenue from unmet demand by branch, 28 days ({cur})", color="#da1e28", size=(7.2, 2.0)))
+    r.h1("3. Replenishment plan")
+    urgent = [x for x in plan["rows"] if x["status"] in ("stockout", "shortage", "watch") and x["suggested_dispatch"] > 0]
+    if urgent:
+        r.p("Lines needing dispatch, most urgent first. Suggested quantity = target cover + safety stock − on hand − in transit.")
+        r.table(["Branch", "Product", "Status", "On hand", "In transit", "Demand/day", "Days cover", "Unmet 28 d", "Dispatch"], [[x["branch"], x["product"], STATUS_LABEL[x["status"]], x["on_hand"], x["in_transit"], x["daily_rate"], x["days_cover"], x["unmet_28d"], int(x["suggested_dispatch"])] for x in urgent[:60]], numeric_from=3, font_size=7)
+    else:
+        r.p("No lines need dispatch at the chosen service level.")
+    over = [x for x in plan["rows"] if x["status"] == "oversupply"]
+    if over:
+        r.h2("Oversupplied lines")
+        r.p("Stock exceeding 35 days of demand ties up working capital and risks expiry. Hold further dispatches, consider rebalancing to short branches.")
+        r.table(["Branch", "Product", "On hand", "Demand/day", "Days cover", "Excess units", f"Excess value ({cur})"], [[x["branch"], x["product"], x["on_hand"], x["daily_rate"], x["days_cover"], int(x["excess_units"]), x["excess_value"]] for x in over[:40]], numeric_from=2, font_size=7)
+    r.h1("4. Warehouse and production")
+    r.table(["Product", "HQ on hand", "Network demand/day", "HQ days cover", "Dispatch requested", "Shortfall", "Produce (14 d)"], [[w["product"], w["hq_on_hand"], w["network_daily_rate"], w["hq_days_cover"], w["suggested_dispatch_total"], w["shortfall"], w["production_needed_14d"]] for w in plan["warehouse"]], numeric_from=1, font_size=7)
+    r.h1("5. Product performance and demand shifts")
+    if perf["products"]:
+        r.image(chart_bar([p["product"] for p in perf["products"][:10]], [p["revenue"] for p in perf["products"][:10]], title=f"Revenue by product, last {perf['window_days']} days ({cur})", horizontal=True, size=(7.2, 3.0)))
+        r.table(["Product", "Category", "Units", f"Revenue ({cur})", "Share", "Margin %", "Units/day"], [[p["product"], p["category"], p["units"], p["revenue"], f"{p['share_pct']}%", f"{p['margin_pct']}%", p["units_per_day"]] for p in perf["products"][:20]], numeric_from=2, font_size=7)
+    if perf["product_leaders"]:
+        r.h2("Where each product sells best")
+        r.table(["Product", "Leading branch", "Units", "Share of product", "Strongest affinity", "Index"], [[l["product"], l["leading_branch"], l["units"], f"{l['share_of_product_pct']}%", l["strongest_affinity"], l["affinity_index"]] for l in perf["product_leaders"][:20]], numeric_from=2, font_size=7)
+        r.note("Affinity index = the branch's share of this product divided by its share of total revenue; above 1.0 means the branch sells proportionally more of it than the network.")
+    if perf["stockouts"]:
+        r.h2("Recorded unmet demand")
+        r.table(["Branch", "Product", "Events", "Units", f"Lost revenue ({cur})"], [[x["branch"], x["product"], x["events"], x["units"], x["lost_revenue"]] for x in perf["stockouts"][:25]], numeric_from=2, font_size=7)
+    r.h1("Appendix. Method")
+    r.markdown("Daily demand per branch and product = units sold + units requested but out of stock (so stock-outs do not hide demand). The rate is an exponentially weighted mean over 28 days (half-life 10 days). "
+               "Safety stock = 1.28 × σ(daily demand, last 14 days) × √lead time (90% service level). Target stock = rate × (lead time + the product's cover days) + safety stock. "
+               "Status thresholds: out of stock (0 on hand with demand), shortage (< 7 days cover), watch (< 14), optimal, oversupplied (> 35 days and above minimum and 20% over target), dormant (stock but no demand in 28 days).")
+    return r, {"as_of": str(as_of), "scope": scope_name, "ai_used": bool(narrative)}
+
+
+# ---------------------------------------------------------------- customers
+def build_customers(db: Session, user: User, params: dict[str, Any], with_ai: bool) -> tuple[PdfReport, dict[str, Any]]:
+    bid = _scope(user, params.get("branch_id"))
+    as_of = date.fromisoformat(params["as_of"]) if params.get("as_of") else today_local()
+    days = int(params.get("days") or 90)
+    cfg = load_config(db)
+    cur = cfg.reporting_currency
+    ci = customer_insights(db, as_of, days, bid)
+    perf = product_performance(db, as_of, days, bid)
+    branch = db.get(Branch, bid) if bid else None
+    scope_name = branch.name if branch else "All branches"
+    r = PdfReport(title=f"Customer and product insight report{' · ' + branch.name if branch else ''}", subtitle=f"{days} days to {as_of:%d %B %Y}", letterhead=_letterhead(db), prepared_by=user.full_name, scope=scope_name)
+    narrative, model = _ai(with_ai, "customers", {"customers": ci, "top_products": perf["products"][:10], "category_mix": perf["category_mix"], "branch_top": perf["branch_top"]}, cfg.organisation_name, cur,
+                           "You are the commercial analyst. Explain who buys what: company versus individual customers (share, ticket size, repeat behaviour), the customers who matter most, regulars who have gone quiet and what to do about them, how much revenue is anonymous walk-in trade and why identifying customers matters, and which products drive each segment. Give three concrete commercial actions.")
+    r.cover([("Scope", scope_name), ("Window", f"{days} days to {as_of:%d %B %Y}"), ("Prepared by", user.full_name)],
+            [f"Revenue **{_m(ci['total_revenue'], cur)}** from **{ci['sales']:,}** sales; **{ci['identified_share_pct']}%** attributed to registered customers", f"Repeat rate **{ci['repeat_rate_pct']}%** of {ci['active_customers']} active customers; **{len(ci['at_risk'])}** regulars gone quiet"])
+    r.h1("1. Segments")
+    r.kpis([(seg["segment"].replace("_", " ").title(), _m(seg["revenue"], cur), f"{seg['share_pct']}% · {seg['sales']} sales · avg ticket {_m(seg['avg_ticket'], cur)}") for seg in ci["segments"]] + [("Repeat rate", f"{ci['repeat_rate_pct']}%", f"{ci['active_customers']} active customers")])
+    r.image(chart_donut([s["segment"].replace("_", " ").title() for s in ci["segments"]], [s["revenue"] for s in ci["segments"]], title="Revenue by customer segment"))
+    if narrative:
+        r.h2("Analyst commentary")
+        r.markdown(narrative)
+        r.note(f"Commentary generated by {model}.")
+    r.h1("2. Top customers")
+    r.table(["Customer", "Type", f"Revenue ({cur})", "Share", "Purchases", "Branches", "Last purchase"], [[c["name"], c["customer_type"], c["revenue"], f"{c['share_pct']}%", c["purchases"], c["branches"], c["last_purchase"]] for c in ci["top_customers"]], numeric_from=2, font_size=7.5)
+    if ci["at_risk"]:
+        r.h2("Regulars who have gone quiet")
+        r.table(["Customer", "Type", "Purchases", f"Revenue ({cur})", "Usual gap (days)", "Days silent", "Last purchase"], [[c["name"], c["customer_type"], c["purchases"], c["revenue"], c["usual_gap_days"], c["days_silent"], c["last_purchase"]] for c in ci["at_risk"]], numeric_from=2, font_size=7.5)
+    r.h1("3. Products")
+    r.table(["Product", "Category", "Units", f"Revenue ({cur})", "Share", "Margin %"], [[p["product"], p["category"], p["units"], p["revenue"], f"{p['share_pct']}%", f"{p['margin_pct']}%"] for p in perf["products"][:20]], numeric_from=2, font_size=7.5)
+    if perf["branch_top"]:
+        r.h2("Top products by branch")
+        r.table(["Branch", f"Revenue ({cur})", "Top products"], [[b["branch"], b["revenue"], "; ".join(f"{t['product']} ({t['share_of_branch_pct']}%)" for t in b["top_products"])] for b in perf["branch_top"]], numeric_from=1, font_size=7.5)
+    return r, {"as_of": str(as_of), "scope": scope_name, "ai_used": bool(narrative)}
+
+
+# ---------------------------------------------------------------- audit and security
+def build_audit(db: Session, user: User, params: dict[str, Any], with_ai: bool) -> tuple[PdfReport, dict[str, Any]]:
+    if user.role != Role.admin:
+        raise HTTPException(403, "The audit and security report is restricted to administrators")
+    from .routers.security import detect_violations
+
+    as_of = today_local()
+    date_to = date.fromisoformat(params["date_to"]) if params.get("date_to") else as_of
+    date_from = date.fromisoformat(params["date_from"]) if params.get("date_from") else date_to - timedelta(days=29)
+    cfg = load_config(db)
+    start = datetime.combine(date_from, datetime.min.time(), TZ).astimezone(timezone.utc)
+    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time(), TZ).astimezone(timezone.utc)
+    counts = db.execute(select(AuditLog.action, func.count(AuditLog.id)).where(AuditLog.at >= start, AuditLog.at < end).group_by(AuditLog.action).order_by(func.count(AuditLog.id).desc())).all()
+    by_actor = db.execute(select(AuditLog.actor_name, func.count(AuditLog.id)).where(AuditLog.at >= start, AuditLog.at < end).group_by(AuditLog.actor_name).order_by(func.count(AuditLog.id).desc())).all()
+    by_day: dict[str, dict[str, int]] = {}
+    for l in db.scalars(select(AuditLog).where(AuditLog.at >= start, AuditLog.at < end, AuditLog.action.in_(["auth.login", "auth.login_failed", "security.denied", "auth.locked"]))).all():
+        d = str((l.at if l.at.tzinfo else l.at.replace(tzinfo=timezone.utc)).astimezone(TZ).date())
+        by_day.setdefault(d, {"auth.login": 0, "auth.login_failed": 0, "security.denied": 0, "auth.locked": 0})[l.action] += 1
+    findings = detect_violations(db, date_from, date_to)
+    users = db.scalars(select(User).order_by(User.role, User.full_name)).all()
+    total = sum(n for _, n in counts)
+    sec = {a: n for a, n in counts if a.startswith(("auth.", "security.", "account.", "submission.reopened", "sale.voided", "apikey."))}
+    r = PdfReport(title="Audit trail and security report", subtitle=f"{date_from:%d %b %Y} to {date_to:%d %b %Y}", letterhead=_letterhead(db), prepared_by=user.full_name, scope="Administration")
+    compact = {"period": [str(date_from), str(date_to)], "events": total, "security_counts": sec, "findings": findings[:40], "accounts": {"total": len(users), "active": sum(1 for u in users if u.active), "never_signed_in": sum(1 for u in users if u.active and not u.last_login_at)}}
+    narrative, model = _ai(with_ai, "security", compact, cfg.organisation_name, cfg.reporting_currency,
+                           "You are the internal auditor. Assess the control environment for the period: authentication hygiene (failed sign-ins, lockouts, after-hours access), access-control violations (who tried to do what outside their role), integrity events (reopened approvals, variances, voids, write-offs, segregation-of-duties breaches), and account housekeeping. Rank the findings, state which need follow-up this week, and recommend specific control actions. Do not invent events that are not in the data.")
+    high = sum(1 for f in findings if f["severity"] == "high")
+    r.cover([("Period", f"{date_from:%d %B %Y} to {date_to:%d %B %Y}"), ("Events in the audit trail", f"{total:,}"), ("Findings", f"{len(findings)} ({high} high)"), ("Prepared by", user.full_name)],
+            [f"**{sec.get('auth.login', 0)}** sign-ins, **{sec.get('auth.login_failed', 0)}** failed, **{sec.get('auth.locked', 0)}** lockouts", f"**{sec.get('security.denied', 0)}** requests refused by the access policy", f"**{sec.get('submission.reopened', 0)}** approved returns reopened; **{sec.get('sale.voided', 0)}** sales voided"])
+    r.h1("1. Summary")
+    r.kpis([("Events", f"{total:,}", "all actions recorded"), ("Sign-ins", str(sec.get("auth.login", 0)), f"{sec.get('auth.login_failed', 0)} failed"), ("Lockouts", str(sec.get("auth.locked", 0)), "after repeated failures"), ("Access denied", str(sec.get("security.denied", 0)), "policy refusals"),
+            ("Reopened approvals", str(sec.get("submission.reopened", 0)), "administrator action"), ("Voided sales", str(sec.get("sale.voided", 0)), "at the point of sale"), ("Findings", str(len(findings)), f"{high} high severity"), ("Accounts", f"{sum(1 for u in users if u.active)} active", f"{sum(1 for u in users if u.active and not u.last_login_at)} never signed in")])
+    if narrative:
+        r.h2("Auditor's assessment")
+        r.markdown(narrative)
+        r.note(f"Assessment generated by {model}.")
+    r.h1("2. Findings")
+    if findings:
+        r.table(["Rule", "Severity", "Finding", "Detail", "When"], [[f["rule"], f["severity"].upper(), f["title"], f["detail"][:140], f["at"][:16].replace("T", " ")] for f in findings[:80]], font_size=6.8, col_widths=[w * mm for w in (12, 16, 50, 76, 24)])
+        r.note("Rules: R1 brute force · R2 access outside role · R3 after-hours sign-in · R4 reopened approval · R5 reconciliation variance > 5% · R6 segregation of duties · R7 frequent voids · R8 large stock write-off · R9 repeated amendments · R10 expired API key · R11 account lockout.")
+    else:
+        r.p("No findings for the period.")
+    r.h1("3. Authentication activity")
+    if by_day:
+        days = sorted(by_day)
+        r.image(chart_line({"Sign-ins": [(d, by_day[d]["auth.login"]) for d in days], "Failed": [(d, by_day[d]["auth.login_failed"]) for d in days], "Denied": [(d, by_day[d]["security.denied"]) for d in days]}, title="Sign-ins, failures and refused requests per day", colors_map={"Sign-ins": "#0f62fe", "Failed": "#da1e28", "Denied": "#ff832b"}))
+    r.h1("4. Activity by action and by person")
+    r.table(["Action", "Count", "Share"], [[a, n, f"{n / total * 100:.1f}%" if total else "—"] for a, n in counts[:30]], numeric_from=1, font_size=7.5)
+    r.table(["Person", "Events"], [[a, n] for a, n in by_actor[:25]], numeric_from=1, font_size=7.5)
+    r.h1("5. Accounts")
+    now = datetime.now(timezone.utc)
+    r.table(["Username", "Name", "Role", "Status", "Last sign-in", "Failed", "Password change due"], [[u.username, u.full_name, u.role.value, ("Locked" if u.locked_until and (u.locked_until if u.locked_until.tzinfo else u.locked_until.replace(tzinfo=timezone.utc)) > now else "Active") if u.active else "Deactivated", (u.last_login_at.strftime("%Y-%m-%d %H:%M") if u.last_login_at else "never"), u.failed_logins, "yes" if u.must_change_password else ""] for u in users], font_size=7)
+    r.h1("6. Recent security events")
+    evs = db.scalars(select(AuditLog).where(AuditLog.at >= start, AuditLog.at < end, AuditLog.action.in_(["security.denied", "auth.locked", "auth.login_failed", "account.locked", "account.unlocked", "account.password_reset", "account.signed_out", "submission.reopened", "apikey.revoked", "apikey.created", "user.created", "user.updated", "branch.retired"])).order_by(AuditLog.at.desc()).limit(120)).all()
+    r.table(["When", "Action", "Who", "Summary", "IP"], [[(l.at if l.at.tzinfo else l.at.replace(tzinfo=timezone.utc)).astimezone(TZ).strftime("%d %b %H:%M"), l.action, l.actor_name, l.summary[:110], l.ip_address or ""] for l in evs], font_size=6.8, col_widths=[w * mm for w in (22, 28, 30, 78, 20)])
+    return r, {"date_from": str(date_from), "date_to": str(date_to), "findings": len(findings), "ai_used": bool(narrative)}
+
+
+EXTRA_KINDS: dict[str, dict[str, Any]] = {
+    "supply": {"title": "Supply and replenishment report", "desc": "Stock position by branch and product, unmet demand, dispatch suggestions, oversupply, warehouse production needs, product performance by branch.", "roles": "all", "params": ["branch_id", "as_of", "days"]},
+    "customers": {"title": "Customer and product insight report", "desc": "Company versus individual customers, top and at-risk customers, product mix by segment and branch.", "roles": "all", "params": ["branch_id", "as_of", "days"]},
+    "audit": {"title": "Audit trail and security report", "desc": "Administrator only: authentication activity, access-policy refusals, rule-based violation findings, account housekeeping, security events.", "roles": "admin", "params": ["date_from", "date_to"]},
+}
+EXTRA_BUILDERS = {"supply": build_supply, "customers": build_customers, "audit": build_audit}

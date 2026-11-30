@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120">
+  <rect width="160" height="120" fill="#f4f4f4"/>
+  <path d="M48 22 h64 l6 8 v70 a6 6 0 0 1 -6 6 h-64 a6 6 0 0 1 -6 -6 v-70 z" fill="#a56eff"/>
+  <path d="M48 22 h64 l-4 -8 h-56 z" fill="#491d8b" opacity=".9"/>
+  <rect x="50" y="46" width="60" height="30" rx="2" fill="#ffffff"/>
+  <text x="80" y="58" font-family="IBM Plex Sans, Arial, sans-serif" font-size="9" font-weight="700" text-anchor="middle" fill="#a56eff">GOAT · SHEEP</text>
+  <text x="80" y="70" font-family="IBM Plex Sans, Arial, sans-serif" font-size="7" text-anchor="middle" fill="#525252">LIFETIME STOCK FEEDS</text>
+  <path d="M118 44 l10 -18 l10 18 z" fill="#ffffff" stroke="#491d8b" stroke-width="2"/><path d="M122 28 l-4 -8 M134 28 l4 -8" stroke="#491d8b" stroke-width="2"/>
+  <rect x="44" y="96" width="72" height="4" fill="#491d8b" opacity=".8"/>
+</svg>

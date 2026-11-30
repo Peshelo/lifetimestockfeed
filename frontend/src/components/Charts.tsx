@@ -109,6 +109,21 @@ export function RateLineChart({ data, currency, reporting, height = "240px" }: {
   return <LineChart data={data.map((d) => ({ group: currency, date: new Date(`${d.date}T00:00:00`), value: d.rate }))} options={options} />;
 }
 
+const GroupedBarChart = dynamic(() => import("@carbon/charts-react").then((m) => m.GroupedBarChart), { ssr: false, loading });
+
+/** Grouped bars: several series ("group") across categories ("key"). */
+export function StackedBars({ data, height = "260px", unit = "" }: { data: { group: string; key: string; value: number }[]; height?: string; unit?: string }) {
+  const options: any = {
+    ...base,
+    height,
+    axes: { left: { mapsTo: "value", title: unit, ticks: { formatter: compact } }, bottom: { mapsTo: "key", scaleType: "labels" } },
+    legend: { alignment: "left" },
+    color: { scale: { Produced: "#198038", Bought: "#8a3ffc", Distributed: "#0f62fe", Sold: "#ff832b" } },
+    tooltip: { valueFormatter: (v: number) => `${v.toLocaleString("en-US")} ${unit}` },
+  };
+  return <GroupedBarChart data={data} options={options} />;
+}
+
 export function BreakdownDonut({ data, title, currency, height = "260px" }: { data: { group: string; value: number }[]; title: string; currency: string; height?: string }) {
   const options: any = {
     ...base,

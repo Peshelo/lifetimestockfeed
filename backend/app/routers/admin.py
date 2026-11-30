@@ -10,6 +10,7 @@ from ..config import UPLOAD_DIR, settings as app_settings
 from ..database import get_db
 from ..deps import client_ip, get_current_user, hash_api_key, require_admin, require_reviewer
 from ..models import ApiKey, Branch, ExchangeRate, Role, User
+from ..schemas_inventory import RetireBranchIn
 from ..schemas import (
     ApiKeyCreated,
     ApiKeyIn,
@@ -65,6 +66,48 @@ def update_branch(branch_id: int, body: BranchPatch, request: Request, user: Use
     for k, v in changes.items():
         setattr(branch, k, v)
     audit(db, user, "branch.updated", "branch", branch.id, f"Branch {branch.name} updated", details={k: str(v) for k, v in changes.items()}, branch_id=branch.id, ip=client_ip(request))
+    db.commit()
+    publish("branch.changed", {"id": branch.id, "name": branch.name})
+    return branch
+
+
+@router.post("/branches/{branch_id}/retire", response_model=BranchOut)
+def retire_branch(branch_id: int, body: RetireBranchIn, request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Retire a branch: stock returns to the warehouse, in-transit dispatches are cancelled, its users are deactivated,
+    and it drops out of dashboards, the deadline monitor and the point of sale. History is kept."""
+    from ..inventory_logic import return_branch_stock_to_hq
+
+    branch = db.get(Branch, branch_id)
+    if not branch:
+        raise HTTPException(404, "Branch not found")
+    if not branch.active:
+        raise HTTPException(409, f"{branch.name} is already retired")
+    moved = return_branch_stock_to_hq(db, user, branch, body.reason)
+    users = db.scalars(select(User).where(User.branch_id == branch.id, User.active.is_(True))).all()
+    for u in users:
+        u.active = False
+        u.token_version += 1
+    branch.active = False
+    branch.pos_enabled = False
+    branch.retired_on = body.retired_on or today_local()
+    branch.retire_reason = body.reason
+    audit(db, user, "branch.retired", "branch", branch.id, f"Branch {branch.name} ({branch.code}) retired: {body.reason}. {len(moved)} product line(s) returned to the warehouse, {len(users)} account(s) deactivated",
+          details={"reason": body.reason, "stock_returned": moved, "users_deactivated": [u.username for u in users]}, branch_id=branch.id, ip=client_ip(request))
+    db.commit()
+    publish("branch.changed", {"id": branch.id, "name": branch.name, "retired": True})
+    publish("stock.updated", {"branch_id": None, "product_ids": [], "reason": "branch retired"})
+    return branch
+
+
+@router.post("/branches/{branch_id}/reactivate", response_model=BranchOut)
+def reactivate_branch(branch_id: int, request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    branch = db.get(Branch, branch_id)
+    if not branch:
+        raise HTTPException(404, "Branch not found")
+    branch.active = True
+    branch.retired_on = None
+    branch.retire_reason = None
+    audit(db, user, "branch.reactivated", "branch", branch.id, f"Branch {branch.name} ({branch.code}) reactivated; re-enable its user accounts and dispatch opening stock", branch_id=branch.id, ip=client_ip(request))
     db.commit()
     publish("branch.changed", {"id": branch.id, "name": branch.name})
     return branch

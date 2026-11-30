@@ -19,12 +19,13 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, role: str, branch_id: int | None) -> str:
+def create_access_token(user_id: int, role: str, branch_id: int | None, token_version: int = 0) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "role": role,
         "branch_id": branch_id,
+        "tv": int(token_version),
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_minutes),
     }

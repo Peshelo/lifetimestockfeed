@@ -144,7 +144,7 @@ export default function PosDemoPage() {
       <PageHeader
         eyebrow="POS integration"
         title="Point-of-sale integration"
-        meta={<span>The demonstration terminal below rings up sales against the same API a production POS uses. In production there is no terminal screen in this system: the branch POS posts each sale directly with an API key. Open the API documentation for the specification and copyable code.</span>}
+        meta={<span>Branches sell on the built-in <Link href="/pos">point of sale</Link>, which updates Head Office in real time. Where a branch runs third-party till software instead, that software posts each sale directly to the same API with an API key. The demonstration terminal below exercises that API; open the API documentation for the specification and copyable code.</span>}
         actions={
           <>
             {isHQ && (

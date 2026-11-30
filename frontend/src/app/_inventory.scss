@@ -1,0 +1,138 @@
+@use "@carbon/react/scss/spacing" as *;
+@use "@carbon/react/scss/type" as *;
+@use "@carbon/react/scss/theme" as *;
+
+/* Point of sale: catalogue cards with stock badges, search bar, cart, customer picker */
+.brms-pos__toolbar {
+  display: flex;
+  gap: $spacing-04;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-04;
+  > :first-child { flex: 1 1 16rem; }
+}
+.brms-pos__cats {
+  display: flex;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-04;
+  button {
+    font: inherit;
+    @include type-style("label-01");
+    padding: 3px $spacing-04;
+    border: 1px solid $border-subtle-01;
+    background: $layer-02;
+    color: $text-secondary;
+    cursor: pointer;
+    &.is-active { background: $text-primary; color: $text-on-color; border-color: $text-primary; }
+  }
+}
+.brms-pos__product {
+  position: relative;
+  &.is-out { opacity: 0.6; border-style: dashed; }
+  &.is-out:hover { opacity: 0.9; }
+  .brms-stockbadge { position: absolute; top: $spacing-03; right: $spacing-03; }
+  .brms-pos__price { @include type-style("heading-compact-01"); color: $text-primary; }
+}
+.brms-stockbadge {
+  @include type-style("label-01");
+  padding: 1px $spacing-03;
+  border-radius: 999px;
+  background: #defbe6;
+  color: #0e6027;
+  font-variant-numeric: tabular-nums;
+  &--low { background: #fff1f1; color: #a2191f; }
+  &--watch { background: #fcf4d6; color: #684e00; }
+  &--out { background: #161616; color: #ffffff; }
+}
+.brms-pos__customer {
+  display: grid;
+  gap: $spacing-03;
+  padding: $spacing-04;
+  border: 1px dashed $border-strong-01;
+  background: $layer-01;
+  &-hit { display: flex; justify-content: space-between; gap: $spacing-03; align-items: center; padding: $spacing-02 0; border-bottom: 1px solid $border-subtle-01; @include type-style("body-compact-01"); button { font: inherit; } }
+}
+.brms-pos__today {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 1px;
+  background: $border-subtle-01;
+  border: 1px solid $border-subtle-01;
+  > div { background: $layer-02; padding: $spacing-04; }
+  strong { display: block; @include type-style("label-01"); color: $text-secondary; margin-bottom: 2px; }
+  span { @include type-style("heading-compact-02"); font-variant-numeric: tabular-nums; }
+}
+
+/* Inventory matrix */
+.brms-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  @include type-style("body-compact-01");
+  th, td { padding: $spacing-02 $spacing-03; border-bottom: 1px solid $border-subtle-01; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  th { @include type-style("label-01"); color: $text-secondary; position: sticky; top: 0; background: $layer-02; z-index: 1; }
+  th:first-child, td:first-child { text-align: left; position: sticky; left: 0; background: $layer-02; }
+  td.brms-cell { min-width: 6.5rem; }
+  .brms-cell__days { display: block; @include type-style("label-01"); color: $text-secondary; }
+  tr:hover td { background: $layer-hover-02; }
+  td.is-stockout { background: #ffd7d9; }
+  td.is-shortage { background: #ffe4e9; }
+  td.is-watch { background: #fcf4d6; }
+  td.is-optimal { background: #defbe6; }
+  td.is-oversupply { background: #e8daff; }
+  td.is-dormant { background: #e0e0e0; }
+}
+.brms-legend {
+  display: flex;
+  gap: $spacing-04;
+  flex-wrap: wrap;
+  @include type-style("label-01");
+  color: $text-secondary;
+  margin: $spacing-03 0 $spacing-05;
+  span::before { content: ""; display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 4px; vertical-align: -1px; border: 1px solid $border-subtle-01; }
+  .l-stockout::before { background: #ffd7d9; }
+  .l-shortage::before { background: #ffe4e9; }
+  .l-watch::before { background: #fcf4d6; }
+  .l-optimal::before { background: #defbe6; }
+  .l-oversupply::before { background: #e8daff; }
+  .l-dormant::before { background: #e0e0e0; }
+}
+.brms-kpistrip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1px;
+  background: $border-subtle-01;
+  border: 1px solid $border-subtle-01;
+  margin-bottom: $spacing-06;
+  > div { background: $layer-02; padding: $spacing-04 $spacing-05; }
+  strong { display: block; @include type-style("label-01"); color: $text-secondary; margin-bottom: $spacing-02; }
+  span { @include type-style("productive-heading-03"); font-variant-numeric: tabular-nums; }
+  small { display: block; @include type-style("label-01"); color: $text-secondary; margin-top: 2px; }
+  .is-bad span { color: $support-error; }
+  .is-warn span { color: #8e6a00; }
+  .is-good span { color: $support-success; }
+}
+.brms-heat {
+  display: inline-block;
+  min-width: 3.2rem;
+  padding: 1px $spacing-02;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.brms-customer-card {
+  display: grid;
+  gap: $spacing-03;
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: $spacing-02 $spacing-05; margin: 0; @include type-style("body-compact-01"); }
+  dt { color: $text-secondary; }
+  dd { margin: 0; }
+}
+.brms-sev {
+  @include type-style("label-01");
+  padding: 1px $spacing-03;
+  border-radius: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  &--high { background: #da1e28; color: #fff; }
+  &--medium { background: #ff832b; color: #161616; }
+  &--low { background: #e0e0e0; color: #161616; }
+}

@@ -10,6 +10,8 @@ import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { fmtDate, fmtDateTime, money, titleCase } from "@/lib/format";
 import type { AuditEntry, Config, LineInput, RateInfo, SubmissionDetail } from "@/lib/types";
+import type { Sale } from "@/lib/inventory-types";
+import { download } from "@/lib/api";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusTag } from "@/components/StatusTag";
 import { LinesEditor, lineTotals } from "@/components/LinesEditor";
@@ -39,6 +41,7 @@ function Detail() {
   const { data: trail } = useSWR<AuditEntry[]>(s ? `/api/audit?q=${encodeURIComponent(s.reference)}&limit=50` : null);
   const { data: cfg } = useSWR<Config>("/api/config");
   const { data: ratesRes } = useSWR<{ rates: Record<string, RateInfo> }>(s ? `/api/rates/latest?on=${s.reporting_date}` : null);
+  const { data: tillSales } = useSWR<Sale[]>(s ? `/api/sales?branch_id=${s.branch.id}&business_date=${s.reporting_date}&limit=500` : null);
 
   const [action, setAction] = useState<Action>(null);
   const [note, setNote] = useState("");
@@ -236,6 +239,32 @@ function Detail() {
           </StructuredListWrapper>
         </div>
       </section>
+
+      {tillSales && tillSales.length > 0 && (
+        <section className="brms-panel brms-panel--bordered">
+          <h3 className="brms-panel__title">Till sales by client · {tillSales.filter((x) => x.status === "completed").length} receipts</h3>
+          <p className="brms-panel__subtitle">The receipts rung up at the {s.branch.name} point of sale on {fmtDate(s.reporting_date)}. The revenue lines above are the aggregate of these sales by currency, category and payment method.</p>
+          <div className="brms-table-wrap" style={{ maxHeight: "28rem", overflow: "auto" }}>
+            <Table size="sm">
+              <TableHead><TableRow><TableHeader>Currency</TableHeader><TableHeader>Client</TableHeader><TableHeader>Type of feed / product</TableHeader><TableHeader style={{ textAlign: "right" }}>Number</TableHeader><TableHeader style={{ textAlign: "right" }}>Unit price</TableHeader><TableHeader style={{ textAlign: "right" }}>Total</TableHeader><TableHeader>Paid by</TableHeader><TableHeader>Receipt</TableHeader></TableRow></TableHead>
+              <TableBody>
+                {tillSales.flatMap((sale) => sale.lines.map((l, i) => (
+                  <TableRow key={`${sale.id}-${l.id}`} style={{ textDecoration: sale.status === "voided" ? "line-through" : undefined }}>
+                    <TableCell className="brms-mono">{i === 0 ? sale.currency : ""}</TableCell>
+                    <TableCell>{i === 0 ? (sale.customer ? <><strong>{sale.customer.name}</strong> <span className="brms-muted">{sale.customer.customer_type}</span></> : <span className="brms-muted">Walk-in</span>) : ""}</TableCell>
+                    <TableCell>{l.name}</TableCell>
+                    <TableCell className="brms-amount">{Number(l.quantity)}</TableCell>
+                    <TableCell className="brms-amount">{money(l.unit_price, sale.currency)}</TableCell>
+                    <TableCell className="brms-amount"><strong>{money(l.line_total, sale.currency)}</strong></TableCell>
+                    <TableCell className="brms-muted">{i === 0 ? sale.payment_channel : ""}</TableCell>
+                    <TableCell>{i === 0 ? <Button kind="ghost" size="sm" renderIcon={DocumentPdf} onClick={() => download(`/api/sales/${sale.id}/receipt.pdf`, `receipt-${sale.receipt_no}.pdf`)}>{sale.receipt_no}</Button> : ""}</TableCell>
+                  </TableRow>
+                )))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
 
       <section className="brms-panel brms-panel--bordered">
         <h3 className="brms-panel__title">Audit trail for {s.reference}</h3>

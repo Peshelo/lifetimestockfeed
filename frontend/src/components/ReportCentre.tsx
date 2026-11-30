@@ -37,7 +37,10 @@ export function ReportCentre({ defaults }: { defaults?: { granularity?: string; 
         kind === "daily" ? { date } :
         kind === "period" ? { granularity, date_from: from, date_to: to, branch_id: branch ? Number(branch) : null, approved_only: !!defaults?.approved_only } :
         kind === "branch" ? { branch_id: branch ? Number(branch) : null, as_of: date } :
-        kind === "board" ? { month, as_of: isoToday() } : {};
+        kind === "board" ? { month, as_of: isoToday() } :
+        kind === "supply" ? { branch_id: branch ? Number(branch) : null, as_of: date } :
+        kind === "customers" ? { branch_id: branch ? Number(branch) : null, as_of: date, days: 90 } :
+        kind === "audit" ? { date_from: from, date_to: to } : {};
       const rec = await generateReport(kind, params, withAi);
       setMsg({ kind: "success", text: `${rec.title} generated (${rec.pages} pages${rec.ai_used ? ", with AI commentary" : ""}) and downloaded.` });
       mutate();
@@ -76,7 +79,13 @@ export function ReportCentre({ defaults }: { defaults?: { granularity?: string; 
             </DatePicker>
           </>
         )}
-        {(kind === "period" || kind === "branch") && isHQ && (
+        {kind === "audit" && (
+          <DatePicker datePickerType="range" dateFormat="d M Y" value={[new Date(`${from}T00:00:00`), new Date(`${to}T00:00:00`)]} onChange={(d: Date[]) => { if (d[0]) setFrom(toIso(d[0])); if (d[1]) setTo(toIso(d[1])); }}>
+            <DatePickerInput id="rc-afrom" labelText="From" placeholder="dd mm yyyy" size="md" pattern=".*" />
+            <DatePickerInput id="rc-ato" labelText="To" placeholder="dd mm yyyy" size="md" pattern=".*" />
+          </DatePicker>
+        )}
+        {(kind === "period" || kind === "branch" || kind === "supply" || kind === "customers") && isHQ && (
           <Select id="rc-branch" labelText="Branch" value={branch} onChange={(e) => setBranch(e.target.value)} size="md">
             <SelectItem value="" text={kind === "branch" ? "Choose a branch" : "All branches"} />
             {branches?.map((b) => <SelectItem key={b.id} value={String(b.id)} text={b.name} />)}

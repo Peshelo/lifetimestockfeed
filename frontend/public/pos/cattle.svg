@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120" width="160" height="120">
+  <rect width="160" height="120" fill="#f4f4f4"/>
+  <path d="M48 22 h64 l6 8 v70 a6 6 0 0 1 -6 6 h-64 a6 6 0 0 1 -6 -6 v-70 z" fill="#198038"/>
+  <path d="M48 22 h64 l-4 -8 h-56 z" fill="#044317" opacity=".9"/>
+  <rect x="50" y="46" width="60" height="30" rx="2" fill="#ffffff"/>
+  <text x="80" y="58" font-family="IBM Plex Sans, Arial, sans-serif" font-size="9" font-weight="700" text-anchor="middle" fill="#198038">DAIRY · BEEF</text>
+  <text x="80" y="70" font-family="IBM Plex Sans, Arial, sans-serif" font-size="7" text-anchor="middle" fill="#525252">LIFETIME STOCK FEEDS</text>
+  <rect x="116" y="28" width="24" height="16" rx="7" fill="#ffffff" stroke="#044317" stroke-width="2"/><path d="M118 28 q-6 -8 -2 -10 M138 28 q6 -8 2 -10" stroke="#044317" stroke-width="2" fill="none"/><circle cx="124" cy="36" r="1.6" fill="#161616"/><circle cx="132" cy="36" r="1.6" fill="#161616"/>
+  <rect x="44" y="96" width="72" height="4" fill="#044317" opacity=".8"/>
+</svg>

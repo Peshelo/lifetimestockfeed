@@ -29,6 +29,8 @@ class BranchOut(ORM):
     pos_enabled: bool = False
     active: bool
     opened_on: date | None = None
+    retired_on: date | None = None
+    retire_reason: str | None = None
 
 
 class UserOut(ORM):
@@ -42,6 +44,8 @@ class UserOut(ORM):
     active: bool
     must_change_password: bool = False
     last_login_at: datetime | None = None
+    locked_until: datetime | None = None
+    failed_logins: int = 0
 
 
 class TokenOut(BaseModel):
@@ -461,6 +465,7 @@ class DashboardOut(BaseModel):
     rows: list[BranchRow]
     trend: list[TrendPoint]
     presence: dict[str, Any]
+    feeds: dict[str, Any] | None = None  # month-to-date units produced, bought, distributed and sold
 
 
 class ReportRow(BaseModel):

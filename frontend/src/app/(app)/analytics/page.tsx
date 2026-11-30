@@ -16,6 +16,7 @@ import { BacktestChart, ForecastChart } from "@/components/Charts";
 import { usePageContext } from "@/lib/pagecontext";
 import { ForecastInsight } from "@/components/assistant/ForecastInsight";
 import { ScenarioLab, type Levers } from "@/components/assistant/ScenarioLab";
+import { SupplyInsights } from "@/components/SupplyInsights";
 
 function Delta({ v, suffix = "%" }: { v: number | null | undefined; suffix?: string }) {
   if (v == null) return <span className="brms-muted">—</span>;
@@ -242,6 +243,8 @@ export default function AnalyticsPage() {
               </Table>
             </div>
           </section>
+
+          <SupplyInsights branchId={branch} currency={cur} />
 
           <section className="brms-two-col brms-two-col--even">
             <div className="brms-panel">

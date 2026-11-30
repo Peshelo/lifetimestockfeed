@@ -19,9 +19,10 @@ OUT = os.path.join(HERE, "screens")
 os.makedirs(OUT, exist_ok=True)
 
 USERS = {
+    "admin": "Admin@2026",
     "finance": "Finance@2026",
     "management": "Manage@2026",
-    "masvingo": "Branch@2026",
+    "dema": "Branch@2026",
 }
 
 
@@ -134,6 +135,24 @@ def main() -> int:
                 scroll_to_text(page, "Scenario lab")
                 shot(page, "scenario-lab", 1.5)
 
+        if want("quotations"):
+            page.goto(f"{BASE}/quotations", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            shot(page, "quotations", 1.5)
+        if want("inventory"):
+            page.goto(f"{BASE}/inventory", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            scroll_to_text(page, "Stock position by branch and product", 80)
+            shot(page, "inventory", 1.5)
+        if want("replenishment"):
+            page.goto(f"{BASE}/inventory?tab=replenishment", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            scroll_to_text(page, "Replenishment plan", 80)
+            shot(page, "replenishment", 1.5)
+        if want("customers"):
+            page.goto(f"{BASE}/customers", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            shot(page, "customers", 1.5)
         if want("report-centre"):
             page.goto(f"{BASE}/reports", wait_until="domcontentloaded")
             page.wait_for_timeout(8000)
@@ -170,6 +189,15 @@ def main() -> int:
                 ask_revi(page, "Generate the board pack for November 2026 as a PDF", ".revi-panel button:has-text('pp)'), .revi-panel button:has-text('Board')", 240)
                 shot(page, "revi-boardpack", 1)
 
+        # ---- administrator (security)
+        if want("security"):
+            log("admin")
+            logout(context)
+            login(page, "admin")
+            page.goto(f"{BASE}/admin?tab=security", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            shot(page, "security", 1.5)
+
         # ---- management (executive)
         log("management")
         logout(context)
@@ -178,17 +206,31 @@ def main() -> int:
             shot(page, "executive-overview", 2)
 
         # ---- masvingo (branch user)
-        log("masvingo")
+        log("dema")
         logout(context)
-        login(page, "masvingo")
+        login(page, "dema")
         if want("branch-workspace"):
             shot(page, "branch-workspace", 2)
+        if want("pos-branch"):
+            page.goto(f"{BASE}/pos", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            scroll_to_text(page, "Current sale", 40)
+            shot(page, "pos-branch", 1)
+        if want("branch-stock"):
+            page.goto(f"{BASE}/inventory", wait_until="domcontentloaded")
+            page.wait_for_timeout(9000)
+            scroll_to_text(page, "What is on the shelf", 80)
+            shot(page, "branch-stock", 1)
         if want("submission-form"):
             page.goto(f"{BASE}/submissions/new", wait_until="domcontentloaded")
             page.wait_for_timeout(7000)
             shot(page, "submission-form", 1)
         if want("submission-detail"):
-            page.goto(f"{BASE}/submissions/880", wait_until="domcontentloaded")
+            import httpx
+
+            tok = httpx.post(f"{BASE}/api/auth/login", json={"username": "dema", "password": USERS["dema"]}).json()["access_token"]
+            items = httpx.get(f"{BASE}/api/submissions?status=queried&limit=1", headers={"Authorization": f"Bearer {tok}"}).json().get("items") or httpx.get(f"{BASE}/api/submissions?limit=1", headers={"Authorization": f"Bearer {tok}"}).json()["items"]
+            page.goto(f"{BASE}/submissions/{items[0]['id']}", wait_until="domcontentloaded")
             page.wait_for_timeout(7000)
             shot(page, "submission-detail", 1)
 

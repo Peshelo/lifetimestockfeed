@@ -1,5 +1,6 @@
-"""Optional demo data: organisation profile, five branches, accounts, six months of multi-currency
-submissions, exchange-rate history and a live POS feed for today.
+"""Optional demo data: a stock-feed producer with five branches, accounts, products and inventory, six months of
+point-of-sale history (and the revenue submissions that aggregate it), exchange-rate history, customers,
+dispatches, production runs and a live POS feed for today.
 
 Never loaded automatically unless BRMS_DEMO_SEED=true on an empty database, or chosen in the setup wizard.
 Demo passwords are listed in the project README. Change them before any real use.
@@ -12,35 +13,34 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import TZ
-from .models import Branch, ExchangeRate, PosTransaction, Role, Submission, SubmissionSource, SubmissionStatus, User
-from .schemas import LineIn
+from .models import Branch, ExchangeRate, Role, Submission, SubmissionSource, SubmissionStatus, User
 from .security import hash_password
+from .seed_inventory import SalesSimulator
 from .services import CENT, DEFAULT_CONFIG, audit, load_config, set_setting, today_local
 from .submission_logic import apply_lines, snapshot
 
 BRANCHES = [
-    # code, name, region, base daily USD, target, pos
-    ("HRE", "Harare", "Northern", 7000, 7200, True),
-    ("BYO", "Bulawayo", "Southern", 4500, 4600, True),
-    ("MUT", "Mutare", "Eastern", 3000, 3100, False),
-    ("GWE", "Gweru", "Midlands", 2500, 2600, False),
-    ("MSV", "Masvingo", "Southern", 1500, 1650, False),
+    # code, name, region, base daily USD, target, pos feed enabled, address
+    ("HAT", "Hatcliffe", "Harare North", 5500, 5600, True, "Hatcliffe Shopping Centre, Harare"),
+    ("MAK", "Makoni", "Chitungwiza", 4800, 4900, True, "Makoni Shopping Centre, Chitungwiza"),
+    ("DOM", "Domboshava", "Goromonzi", 3200, 3300, True, "Domboshava Showgrounds Road"),
+    ("BIN", "Bindura", "Mashonaland Central", 3000, 3100, True, "Chipadze Road, Bindura"),
+    ("GLD", "Glendale", "Mashonaland Central", 2400, 2500, True, "Glendale Township, Mazowe"),
+    ("DEM", "Dema", "Seke", 2200, 2300, True, "Dema Growth Point, Damafalls"),
 ]
+POS_SINCE_DAYS = {"HAT": 400, "MAK": 400, "DOM": 120, "BIN": 75, "GLD": 60, "DEM": 45}  # when each branch moved from keyed returns to the point of sale
 
 USERS = [
     ("admin", "System Administrator", Role.admin, None, "Admin@2026"),
     ("finance", "Tendai Moyo", Role.reviewer, None, "Finance@2026"),
     ("reviewer2", "Rudo Chikwanha", Role.reviewer, None, "Finance@2026"),
     ("management", "Beaven Munengwa", Role.management, None, "Manage@2026"),
-    ("harare", "Farai Ncube", Role.branch_user, "HRE", "Branch@2026"),
-    ("bulawayo", "Nomsa Dube", Role.branch_user, "BYO", "Branch@2026"),
-    ("mutare", "Tatenda Mutasa", Role.branch_user, "MUT", "Branch@2026"),
-    ("gweru", "Kudzai Shumba", Role.branch_user, "GWE", "Branch@2026"),
-    ("masvingo", "Blessing Zhou", Role.branch_user, "MSV", "Branch@2026"),
-]
-
-PRODUCTS = [  # used for POS items
-    ("Groceries basket", 18.5), ("Fuel 20L", 31.0), ("Airtime bundle", 5.0), ("Hardware", 42.0), ("Pharmacy", 12.0), ("Beverages", 7.5), ("Stationery", 9.0), ("Clothing", 25.0),
+    ("hatcliffe", "Farai Ncube", Role.branch_user, "HAT", "Branch@2026"),
+    ("makoni", "Nomsa Dube", Role.branch_user, "MAK", "Branch@2026"),
+    ("domboshava", "Tatenda Mutasa", Role.branch_user, "DOM", "Branch@2026"),
+    ("bindura", "Kudzai Shumba", Role.branch_user, "BIN", "Branch@2026"),
+    ("glendale", "Blessing Zhou", Role.branch_user, "GLD", "Branch@2026"),
+    ("dema", "Tinashe Marufu", Role.branch_user, "DEM", "Branch@2026"),
 ]
 
 DAYS = 183
@@ -54,10 +54,10 @@ def seed(db: Session, force: bool = False) -> bool:
 
     # organisation
     org = {
-        "setup_complete": True, "organisation_name": "Zimbabwe Multi-Branch Holdings (Pvt) Ltd", "trading_name": "ZMB Holdings", "registration_number": "CR 2017/004512",
-        "tax_number": "2000123456", "vat_number": "10012345", "address": "14 Samora Machel Avenue", "city": "Harare", "country": "Zimbabwe", "phone": "+263 242 700 100",
-        "email": "finance@zmb.example", "website": "www.zmb.example", "fiscal_year_start_month": 1, "reporting_currency": "USD", "currencies": ["USD", "ZWG", "ZAR"],
-        "categories": DEFAULT_CONFIG["categories"], "channels": DEFAULT_CONFIG["channels"], "deadline_time": "17:00", "pos_auto_close": True,
+        "setup_complete": True, "organisation_name": "Lifetime Stock Feeds (Pvt) Ltd", "trading_name": "Lifetime Stock Feeds", "registration_number": "CR 2017/004512",
+        "tax_number": "2000123456", "vat_number": "10012345", "address": "Stand 118 Ruwa Industrial Area", "city": "Ruwa", "country": "Zimbabwe", "phone": "+263 242 700 100",
+        "email": "finance@lifetimestockfeed.com", "website": "www.lifetimestockfeed.com", "fiscal_year_start_month": 1, "reporting_currency": "USD", "currencies": ["USD", "ZWG", "ZAR"],
+        "categories": DEFAULT_CONFIG["categories"], "channels": DEFAULT_CONFIG["channels"], "product_categories": DEFAULT_CONFIG["product_categories"], "deadline_time": "17:00", "pos_auto_close": True,
     }
     for k, v in org.items():
         set_setting(db, k, v)
@@ -80,18 +80,22 @@ def seed(db: Session, force: bool = False) -> bool:
 
     # exchange rates: ZWG depreciating from ~13.6 to ~26.9 per USD over six months, ZAR drifting 18.2 -> 17.4
     zwg, zar = 13.6, 18.2
+    rate_by_day: dict = {}
+    last = {"ZWG": zwg, "ZAR": zar}
     for i in range(DAYS, -1, -1):
         d = today - timedelta(days=i)
         zwg *= 1 + rng.uniform(0.0022, 0.0052) + (0.03 if i in (120, 61) else 0)  # two step devaluations
         zar *= 1 + rng.uniform(-0.004, 0.0035)
-        if d.weekday() < 5 or i == 0:
+        if d.weekday() < 5 or i in (0, DAYS):
             db.add(ExchangeRate(currency="ZWG", rate_date=d, rate=Decimal(str(round(zwg, 4))), source="RBZ interbank", note="Mid-rate"))
             db.add(ExchangeRate(currency="ZAR", rate_date=d, rate=Decimal(str(round(zar, 4))), source="Market", note=None))
+            last = {"ZWG": round(zwg, 4), "ZAR": round(zar, 4)}
+        rate_by_day[d] = dict(last)
     db.flush()
 
     branches: dict[str, Branch] = {}
-    for code, name, region, _, target, pos in BRANCHES:
-        b = Branch(code=code, name=name, region=region, daily_target=Decimal(target), pos_enabled=pos, active=True, opened_on=today - timedelta(days=rng.randint(900, 3000)),
+    for code, name, region, _, target, pos, address in BRANCHES:
+        b = Branch(code=code, name=name, region=region, address=address, daily_target=Decimal(target), pos_enabled=pos, active=True, opened_on=today - timedelta(days=rng.randint(900, 3000)),
                    manager_name=next(u[1] for u in USERS if u[3] == code), phone=f"+263 {rng.randint(71, 78)}{rng.randint(1000000, 9999999)}")
         db.add(b)
         branches[code] = b
@@ -99,77 +103,54 @@ def seed(db: Session, force: bool = False) -> bool:
 
     users: dict[str, User] = {}
     for username, full_name, role, code, pw in USERS:
-        u = User(username=username, full_name=full_name, role=role, email=f"{username}@zmb.example", branch_id=branches[code].id if code else None, password_hash=hash_password(pw), active=True)
+        u = User(username=username, full_name=full_name, role=role, email=f"{username}@lifetimestockfeed.com", branch_id=branches[code].id if code else None, password_hash=hash_password(pw), active=True)
         db.add(u)
         users[username] = u
     db.flush()
     reviewers = [users["finance"], users["reviewer2"]]
     branch_user = {code: users[name.lower()] for code, name, *_ in BRANCHES}
+    sim = SalesSimulator(db, rng, branches, {**users, **branch_user}, today - timedelta(days=DAYS), today, bases={code: float(base) for code, _n, _r, base, *_ in BRANCHES})
 
     counters = {code: 0 for code, *_ in BRANCHES}
-    categories = [c for c in cfg.categories if c != "Mixed"]
-    channels = [c for c in cfg.channels if c != "Mixed"]
     now_utc = datetime.now(timezone.utc)
+    now_local = datetime.now(TZ)
 
     for i in range(DAYS, -1, -1):
         d = today - timedelta(days=i)
+        sim.start_day(d)
         weekend = d.weekday() >= 5
         month_end_lift = 1.12 if d.day >= 25 else 1.0
         growth = 1 + (DAYS - i) / DAYS * 0.09  # gentle organic growth over the period
-        for code, name, _, base, target, pos in BRANCHES:
-            if i == 0:
-                if pos:
-                    continue  # POS branches: live feed today, not yet closed
-                if code == "MSV":
-                    continue  # still pending today
-            elif rng.random() < 0.035:
-                continue  # occasional missed day
+        rates = rate_by_day[d]
+        for code, name, _, base, target, pos, _addr in BRANCHES:
             factor = (0.58 if weekend else 1.0) * (0.86 if d.weekday() == 0 else 1.0) * month_end_lift * growth * rng.uniform(0.84, 1.18)
-            if code == "MUT" and i == 10:
+            if code == "DOM" and i == 10:
                 factor *= 2.3  # injected spike for anomaly detection
-            if code == "GWE" and i == 4:
+            if code == "BIN" and i == 4:
                 factor *= 0.35  # injected dip
             usd_total = base * factor
-            # currency split: ZWG share grows as the local currency becomes more used, ZAR occasional in southern branches
-            zwg_share = min(0.42, 0.18 + (DAYS - i) / DAYS * 0.2) * rng.uniform(0.8, 1.2)
-            zar_share = rng.uniform(0.04, 0.12) if (code in ("BYO", "MSV") and rng.random() < 0.6) else 0.0
-            usd_share = max(0.3, 1 - zwg_share - zar_share)
-            zwg_rate = float(db.scalars(select(ExchangeRate.rate).where(ExchangeRate.currency == "ZWG", ExchangeRate.rate_date <= d).order_by(ExchangeRate.rate_date.desc()).limit(1)).first() or 20)
-            zar_rate = float(db.scalars(select(ExchangeRate.rate).where(ExchangeRate.currency == "ZAR", ExchangeRate.rate_date <= d).order_by(ExchangeRate.rate_date.desc()).limit(1)).first() or 18)
-            lines: list[LineIn] = []
-
-            def add_lines(currency: str, amount_rep: float, rate: float):
-                if amount_rep <= 0:
-                    return
-                n_split = rng.choice([1, 2, 2, 3])
-                parts = [rng.random() + 0.3 for _ in range(n_split)]
-                tot = sum(parts)
-                for p in parts:
-                    gross = amount_rep * p / tot * rate
-                    refunds = gross * rng.uniform(0, 0.02) if rng.random() < 0.35 else 0.0
-                    tx = max(1, int(amount_rep * p / tot / rng.uniform(9, 26)))
-                    lines.append(LineIn(currency=currency, category=rng.choice(categories), payment_channel=rng.choice(channels),
-                                        gross_amount=Decimal(str(round(gross, 2))), refunds=Decimal(str(round(refunds, 2))), transaction_count=tx))
-
-            add_lines("USD", usd_total * usd_share, 1.0)
-            add_lines("ZWG", usd_total * zwg_share, zwg_rate)
-            add_lines("ZAR", usd_total * zar_share, zar_rate)
-
+            if i == 0:
+                # today: live till trading up to now, mirrored into the POS feed; the day is not closed yet
+                sim.day(code, d, usd_total, rates, until=now_local, mirror_pos=True)
+                continue
+            result = sim.day(code, d, usd_total, rates)
+            if rng.random() < 0.035 or not result["lines"]:
+                continue  # occasional missed return (the sales still happened; the branch forgot to close the day)
+            lines = result["lines"]
+            tx_total = result["sales"]
             counters[code] += 1
+            on_pos = i <= POS_SINCE_DAYS[code]
             late = rng.random() < 0.08
             submitted_at = datetime.combine(d, time(rng.randint(15, 16), rng.randint(0, 59)) if not late else time(rng.randint(17, 20), rng.randint(0, 59)), TZ).astimezone(timezone.utc)
-            if i == 0:
-                status = SubmissionStatus.submitted
-            elif i <= 2:
+            if i <= 2:
                 status = rng.choice([SubmissionStatus.approved, SubmissionStatus.submitted, SubmissionStatus.queried])
             else:
                 status = SubmissionStatus.approved if rng.random() > 0.025 else SubmissionStatus.returned
-            tx_total = sum(l.transaction_count or 0 for l in lines)
             sub = Submission(
                 reference=f"REV-{d:%Y%m%d}-{code}-{counters[code]:04d}", branch_id=branches[code].id, reporting_date=d, status=status, version=1,
-                source=SubmissionSource.pos if (pos and i > 0) else SubmissionSource.manual, transaction_count=tx_total,
-                customer_count=int(tx_total * rng.uniform(0.75, 0.95)), staff_on_duty=rng.randint(3, 9) if code != "MSV" else rng.randint(2, 4), trading_hours=Decimal(str(rng.choice([8.0, 9.0, 9.5, 10.0]))),
-                opening_time="08:00", closing_time="17:30", source_reference=f"TILL-{code}-{d:%d%m}" if not pos else f"POS feed {tx_total} sales",
+                source=SubmissionSource.pos if on_pos else SubmissionSource.manual, transaction_count=tx_total,
+                customer_count=int(tx_total * rng.uniform(0.8, 0.97)), staff_on_duty=rng.randint(3, 9) if code not in ("GLD", "DEM") else rng.randint(2, 4), trading_hours=Decimal(str(rng.choice([8.0, 9.0, 9.5, 10.0]))),
+                opening_time="08:00", closing_time="17:30", source_reference=f"POS day close · {tx_total} sales" if on_pos else f"TILL-{code}-{d:%d%m}",
                 submitted_by_id=branch_user[code].id, submitted_at=submitted_at, updated_at=submitted_at,
             )
             db.add(sub)
@@ -195,31 +176,14 @@ def seed(db: Session, force: bool = False) -> bool:
                 a2 = audit(db, next(r for r in reviewers if r.id == sub.reviewed_by_id), f"submission.{status.value}", "submission", sub.id, f"{sub.reference} {status.value}", branch_id=branches[code].id)
                 a2.at = sub.reviewed_at
 
-    # live POS feed for today (Harare, Bulawayo): sales from 08:00 up to now
-    now_local = datetime.now(TZ)
-    for code in ("HRE", "BYO"):
-        b = branches[code]
-        base = next(x[3] for x in BRANCHES if x[0] == code)
-        start = datetime.combine(today, time(8, 0), TZ)
-        end = min(now_local, datetime.combine(today, time(17, 30), TZ))
-        if end <= start:
-            continue
-        minutes = int((end - start).total_seconds() // 60)
-        n = max(5, int(base / 14 * minutes / 570))
-        zwg_rate = float(db.scalars(select(ExchangeRate.rate).where(ExchangeRate.currency == "ZWG", ExchangeRate.rate_date <= today).order_by(ExchangeRate.rate_date.desc()).limit(1)).first() or 26)
-        for k in range(n):
-            at = start + timedelta(minutes=rng.randint(0, minutes))
-            product, price = rng.choice(PRODUCTS)
-            qty = rng.choice([1, 1, 1, 2, 3])
-            usd_amt = price * qty * rng.uniform(0.9, 1.1)
-            currency = "ZWG" if rng.random() < 0.3 else "USD"
-            amt = round(usd_amt * (zwg_rate if currency == "ZWG" else 1), 2)
-            refund = rng.random() < 0.02
-            db.add(PosTransaction(
-                branch_id=b.id, external_id=f"{code}-T{at:%H%M%S}-{k:04d}", occurred_at=at.astimezone(timezone.utc), business_date=today, currency=currency,
-                amount=Decimal(str(-amt if refund else amt)), payment_channel=rng.choice(["Cash", "Card", "Mobile money"]), category=rng.choice(["Retail sales", "Services", "Other income"]),
-                terminal_id=f"{code}-POS-{rng.randint(1, 3)}", cashier=rng.choice(["T. Chari", "L. Moyo", "P. Sibanda"]), items=[{"sku": product.upper().replace(" ", "-")[:12], "name": product, "qty": qty, "unit_price": round(amt / qty, 2)}],
-            ))
-    audit(db, None, "system.seeded", "system", None, "Demo data loaded: 5 branches, 9 users, six months of multi-currency submissions, FX history, live POS feed")
+    stats = sim.flush()
+    # a little security history so the administrator's violation view is not empty
+    for k, (who, ip) in enumerate((("hatcliffe", "41.57.12.9"), ("hatcliffe", "41.57.12.9"), ("hatcliffe", "41.57.12.9"), ("bindura", "197.221.4.77"))):
+        a = audit(db, None, "auth.login_failed", "user", None, f"Failed sign-in for '{who}'", ip=ip)
+        a.at = now_utc - timedelta(days=1, hours=2, minutes=k * 3)
+    a = audit(db, users["glendale"], "security.denied", "security", None, "Blessing Zhou (branch_user) was refused GET /users (user administration)", details={"method": "GET", "path": "/users", "policy": "user administration", "role": "branch_user"}, branch_id=branches["GLD"].id, ip="197.221.9.14")
+    a.at = now_utc - timedelta(days=2, hours=5)
+    audit(db, None, "system.seeded", "system", None,
+          f"Demo data loaded: 6 branches, 10 users, {len(sim.products)} products, {stats['customers']} customers, {stats['sales']:,} till sales over six months, {stats['quotations']} quotations, {stats['transfers']} dispatches, {stats['batches']} production runs and purchases, {stats['stockouts']} unmet-demand records, FX history, live POS feed")
     db.commit()
     return True

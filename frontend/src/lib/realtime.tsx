@@ -40,6 +40,10 @@ function affectedKeys(event: string): ((key: string) => boolean) | null {
   if (event === "branch.changed") return (k) => /^\/api\/(branches|dashboard|users|pos)/.test(k);
   if (event === "settings.updated") return (k) => /^\/api\/(config|branding|dashboard)/.test(k);
   if (event === "presence") return (k) => k.startsWith("/api/dashboard");
+  if (event.startsWith("sale.")) return (k) => /^\/api\/(sales|pos|dashboard|inventory|customers|analytics|quotations)/.test(k);
+  if (event.startsWith("quotation.")) return (k) => /^\/api\/(quotations|dashboard)/.test(k);
+  if (event.startsWith("stock.") || event === "catalog.updated") return (k) => /^\/api\/(inventory|pos\/catalog|sales\/today|dashboard|notifications)/.test(k);
+  if (event.startsWith("security.")) return (k) => /^\/api\/(security|users|audit|notifications)/.test(k);
   return null;
 }
 
@@ -67,6 +71,25 @@ function toastFor(ev: LiveEvent, isHQ: boolean): Omit<Toast, "id"> | null {
       return isHQ ? { kind: "info", title: `${d.currency} rate updated`, subtitle: d.rate ? `${d.rate} per reporting unit from ${d.rate_date}` : undefined } : null;
     case "import.committed":
       return isHQ ? { kind: "success", title: `${d.kind} import committed`, subtitle: JSON.stringify(d.result) } : null;
+    case "sale.created": {
+      const s = d.sale as Record<string, any> | undefined;
+      return isHQ && s ? { kind: "info", title: `${s.branch?.name ?? "Branch"} sale ${s.currency} ${Number(s.total).toLocaleString("en-US", { minimumFractionDigits: 2 })}`, subtitle: `${s.receipt_no} · ${s.payment_channel}${s.customer ? ` · ${s.customer.name}` : ""}`, href: "/pos" } : null;
+    }
+    case "sale.voided": {
+      const s = d.sale as Record<string, any> | undefined;
+      return isHQ && s ? { kind: "warning", title: `Sale voided at ${s.branch?.name ?? "branch"}`, subtitle: `${s.receipt_no}: ${s.void_reason ?? ""}`, href: "/pos" } : null;
+    }
+    case "stock.stockout":
+      return isHQ ? { kind: "warning", title: `Unmet demand at ${d.branch}`, subtitle: `${d.quantity} × ${d.product} requested but out of stock`, href: "/inventory?tab=replenishment" } : null;
+    case "stock.transfer": {
+      const t = d.transfer as Record<string, any> | undefined;
+      if (!t) return null;
+      if (d.action === "dispatched") return isHQ ? null : { kind: "info", title: `Stock on the way: ${t.reference}`, subtitle: `${t.units} units from Head Office. Receive them under Stock & deliveries.`, href: "/inventory" };
+      if (d.action === "received") return isHQ ? { kind: "success", title: `${t.branch?.name ?? "Branch"} received ${t.reference}`, href: "/inventory?tab=transfers" } : null;
+      return null;
+    }
+    case "security.violation":
+      return isHQ ? { kind: "error", title: `Access refused: ${d.user} (${String(d.role).replace("_", " ")})`, subtitle: `${d.method} ${d.path} · ${d.policy}`, href: "/admin?tab=security" } : null;
     default:
       return null;
   }

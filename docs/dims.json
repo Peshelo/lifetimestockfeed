@@ -15,11 +15,19 @@
   2880,
   1800
  ],
+ "screens/branch-stock.png": [
+  2880,
+  1800
+ ],
  "screens/branch-workspace.jpg": [
   800,
   505
  ],
  "screens/branch-workspace.png": [
+  2880,
+  1800
+ ],
+ "screens/customers.png": [
   2880,
   1800
  ],
@@ -39,15 +47,39 @@
   2880,
   1800
  ],
+ "screens/inventory.png": [
+  2880,
+  1800
+ ],
+ "screens/live-login.png": [
+  2880,
+  1800
+ ],
+ "screens/live-setup.png": [
+  2880,
+  1800
+ ],
  "screens/logo.png": [
-  1253,
+  1559,
   320
+ ],
+ "screens/pos-branch.png": [
+  2880,
+  1800
  ],
  "screens/pos-sale.jpg": [
   640,
   364
  ],
  "screens/pos-sale.png": [
+  2880,
+  1800
+ ],
+ "screens/quotations.png": [
+  2880,
+  1800
+ ],
+ "screens/replenishment.png": [
   2880,
   1800
  ],
@@ -80,6 +112,10 @@
   360
  ],
  "screens/scenario-lab.png": [
+  2880,
+  1800
+ ],
+ "screens/security.png": [
   2880,
   1800
  ],
@@ -134,5 +170,21 @@
  "flows/09-overdue-monitor.png": [
   1483,
   439
+ ],
+ "flows/r01-architecture.png": [
+  1550,
+  805
+ ],
+ "flows/r02-data-model.png": [
+  1483,
+  832
+ ],
+ "flows/r03-defence.png": [
+  1483,
+  544
+ ],
+ "flows/r04-replenishment.png": [
+  1577,
+  695
  ]
 }

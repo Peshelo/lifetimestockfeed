@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loading } from "@carbon/react";
 import { useAuth } from "@/lib/auth";
 import { Shell } from "@/components/Shell";
+import { RouteGuard } from "@/components/RouteGuard";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -15,5 +16,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [user, loading, router]);
 
   if (loading || !user) return <Loading withOverlay description="Loading" />;
-  return <Shell>{children}</Shell>;
+  return (
+    <Shell>
+      <RouteGuard>{children}</RouteGuard>
+    </Shell>
+  );
 }

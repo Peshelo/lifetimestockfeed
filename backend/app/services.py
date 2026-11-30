@@ -32,7 +32,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "fiscal_year_start_month": 1,
     "reporting_currency": "USD",
     "currencies": ["USD", "ZWG", "ZAR"],
-    "categories": ["Mixed", "Retail sales", "Services", "Fees and commissions", "Rentals", "Other income"],
+    "categories": ["Mixed", "Feed sales", "Chick sales", "Stock medicine sales", "Supplement sales", "Equipment sales", "Services", "Other income"],
+    "product_categories": ["Broiler feed", "Layer feed", "Pig feed", "Beef and dairy feed", "Small stock and pet feed", "Day-old chicks", "Stock medicine", "Supplements", "Equipment"],
+    "units": ["bag", "kg", "litre", "unit", "chick"],
+    "allow_negative_stock": False,
+    "stockout_prompt": True,
     "channels": ["Mixed", "Cash", "Bank transfer", "Mobile money", "Card", "Cheque"],
     "deadline_time": "17:00",
     "pos_auto_close": True,         # auto-submit POS-fed branches at the deadline

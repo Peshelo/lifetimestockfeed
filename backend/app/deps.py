@@ -29,6 +29,14 @@ def get_current_user(
     user = db.get(User, int(payload["sub"]))
     if user is None or not user.active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account not available")
+    if int(payload.get("tv", 0)) != int(user.token_version or 0):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your session was ended by an administrator. Please sign in again")
+    if user.locked_until is not None:
+        from .services import utcnow_aware
+
+        lu = user.locked_until if user.locked_until.tzinfo else user.locked_until.replace(tzinfo=__import__("datetime").timezone.utc)
+        if lu > utcnow_aware():
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This account is locked. Contact your administrator")
     return user
 
 

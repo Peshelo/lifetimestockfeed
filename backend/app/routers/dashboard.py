@@ -106,7 +106,15 @@ def dashboard(for_date: date | None = None, user: User = Depends(get_current_use
     week_start = d - timedelta(days=d.weekday())
     month_start = d.replace(day=1)
     targets = [Decimal(b.daily_target) for b in branches if b.daily_target]
+    try:
+        from ..supply_analytics import feed_flow
+
+        flow = feed_flow(db, month_start, d, None if user.role in HQ_ROLES else user.branch_id)
+        feeds = {"period": f"{month_start:%d %b} to {d:%d %b}", **flow["totals"], "other": flow["totals_other"], "top_categories": [c for c in flow["by_category"] if c["is_feed"]][:4]}
+    except Exception:  # never let the supply block break the revenue dashboard
+        feeds = None
     return DashboardOut(
+        feeds=feeds,
         date=d, today=today, deadline=cfg.deadline_time, past_deadline=past_deadline, currency=reporting,
         total=total, approved_total=approved_total, pos_live_total=pos_live_total,
         by_currency={k: str(v) for k, v in sorted(by_currency.items())}, rates=latest_rates(db, reporting, cfg.currencies, d),

@@ -18,6 +18,7 @@ import { AiSummary } from "@/components/assistant/AiSummary";
 import { RoleBanner } from "@/components/RoleBanner";
 import { TrendLineChart } from "@/components/Charts";
 import { Letterhead } from "@/components/Letterhead";
+import type { Product, Transfer } from "@/lib/inventory-types";
 
 /** Task-first dashboard for a branch user: today's position, what to do before the deadline, own trend and returns. */
 export function BranchDashboard() {
@@ -30,6 +31,10 @@ export function BranchDashboard() {
   const { data: pos } = useSWR<PosSummary[]>(branch?.pos_enabled ? `/api/pos/summary${qs({ business_date: today })}` : null, { refreshInterval: 15000 });
   const live = pos?.[0];
   const [pdfBusy, setPdfBusy] = useState(false);
+  const { data: stock } = useSWR<{ rows: Product[] }>("/api/inventory/stock", { refreshInterval: 60000 });
+  const { data: incoming } = useSWR<Transfer[]>("/api/inventory/transfers?status=dispatched&limit=20");
+  const outOfStock = (stock?.rows ?? []).filter((p) => p.status === "stockout");
+  const short = (stock?.rows ?? []).filter((p) => p.status === "shortage");
 
   const row = data?.rows[0];
   const cur = data?.currency ?? "USD";
@@ -46,9 +51,11 @@ export function BranchDashboard() {
     tasks.push({ done: closed, label: closed ? `Today's return submitted (${row.reference})` : branch?.pos_enabled ? `Close today's day from the POS feed before ${data?.deadline}` : `Submit today's revenue before ${data?.deadline}`, href: closed ? `/submissions/${row.submission_id}` : "/submissions/new", urgent: !closed && !!data?.past_deadline });
   }
   for (const q of queried) tasks.push({ done: false, label: `${q.status === "queried" ? "Answer the query on" : "Correct and resubmit"} ${q.reference} (${fmtDate(q.reporting_date)})`, href: `/submissions/${q.id}`, urgent: true });
+  if (incoming && incoming.length > 0) tasks.push({ done: false, label: `Receive ${incoming.length} delivery(ies) from Head Office (${incoming.map((t) => t.reference).join(", ")})`, href: "/inventory?tab=transfers" });
+  if (outOfStock.length > 0) tasks.push({ done: false, label: `${outOfStock.length} product(s) out of stock: ${outOfStock.slice(0, 3).map((p) => p.name).join(", ")}${outOfStock.length > 3 ? "…" : ""}`, href: "/inventory", urgent: true });
   if (data && data.awaiting_review > 0 && tasks.every((t) => t.done)) tasks.push({ done: true, label: "Awaiting Head Office review", href: "/submissions" });
 
-  const summary = data ? { branch: branch?.name, date: today, today_amount: todayAmount, status: row?.status, target, attainment, pos_live: live ? { sales: live.transactions, total: live.total_reporting, by_currency: live.by_currency } : null, week_to_date: data.week_to_date, month_to_date: data.month_to_date, month_attainment_pct: monthAttain, queried_or_returned: queried.length, deadline: data.deadline, past_deadline: data.past_deadline } : undefined;
+  const summary = data ? { branch: branch?.name, date: today, today_amount: todayAmount, status: row?.status, target, attainment, pos_live: live ? { sales: live.transactions, total: live.total_reporting, by_currency: live.by_currency } : null, week_to_date: data.week_to_date, month_to_date: data.month_to_date, month_attainment_pct: monthAttain, queried_or_returned: queried.length, deadline: data.deadline, past_deadline: data.past_deadline, out_of_stock: outOfStock.map((p) => p.name), short_stock: short.map((p) => `${p.name} (${p.days_cover} d)`), deliveries_to_receive: incoming?.length ?? 0 } : undefined;
   usePageContext({ route: "/dashboard", title: `${branch?.name ?? "Branch"} workspace`, description: "Branch user's own position for today", summary, suggestions: ["Am I on track for today's target?", "What should I do before the deadline?", "How did my branch do on this weekday last week?"] });
 
   return (
@@ -61,7 +68,8 @@ export function BranchDashboard() {
         actions={
           <>
             <Button kind="tertiary" renderIcon={DocumentPdf} disabled={pdfBusy} onClick={async () => { setPdfBusy(true); try { await generateReport("branch", { branch_id: branch?.id }, true); } finally { setPdfBusy(false); } }}>{pdfBusy ? "Generating…" : "My branch report"}</Button>
-            {canSubmit && <Button as={Link} href="/submissions/new" renderIcon={DocumentAdd}>Submit revenue</Button>}
+            {canSubmit && <Button kind="tertiary" as={Link} href="/submissions/new" renderIcon={DocumentAdd}>Submit revenue</Button>}
+            {canSubmit && <Button as={Link} href="/pos" renderIcon={ShoppingCart}>Open the till</Button>}
           </>
         }
       />
@@ -94,9 +102,10 @@ export function BranchDashboard() {
               </li>
             ))}
           </ul>
-          {branch?.pos_enabled && (
-            <Button kind="ghost" size="sm" as={Link} href="/pos-demo" renderIcon={ShoppingCart}>Open the POS panel</Button>
-          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Button kind="ghost" size="sm" as={Link} href="/pos" renderIcon={ShoppingCart}>Point of sale</Button>
+            <Button kind="ghost" size="sm" as={Link} href="/inventory">Stock &amp; deliveries{short.length ? ` · ${short.length} running low` : ""}</Button>
+          </div>
         </div>
       </section>
 
