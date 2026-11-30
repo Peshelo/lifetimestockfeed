@@ -1,0 +1,98 @@
+@use "@carbon/react/scss/spacing" as *;
+@use "@carbon/react/scss/type" as *;
+@use "@carbon/react/scss/theme" as *;
+@use "@carbon/react/scss/breakpoint" as *;
+
+/* Public landing page. Carbon product-page conventions: 2x grid rhythm, 1px rules, no decoration. */
+.lsf {
+  color: $text-primary;
+  .lsf-wrap { max-width: 78rem; margin: 0 auto; padding: 0 $spacing-07; @media (max-width: 671px) { padding: 0 $spacing-05; } }
+  .lsf-eyebrow { @include type-style("label-01"); letter-spacing: 0.08em; text-transform: uppercase; color: $text-secondary; margin-bottom: $spacing-04; }
+  h2 { @include type-style("fluid-heading-05", true); font-weight: 300; margin: 0 0 $spacing-05; letter-spacing: -0.01em; max-width: 28ch; }
+  h3 { @include type-style("heading-03"); margin: 0 0 $spacing-03; }
+  p { @include type-style("body-02"); color: $text-secondary; margin: 0; max-width: 60ch; }
+  section { background: $background; }
+}
+
+.lsf-nav {
+  position: sticky; top: 0; z-index: 10;
+  background: $background; border-bottom: 1px solid $border-subtle-01;
+  &__inner { display: flex; align-items: center; gap: $spacing-06; height: 3.5rem; }
+  &__brand { display: inline-flex; align-items: center; gap: $spacing-04; text-decoration: none; color: inherit; margin-right: auto; img { height: 1.9rem; } span { @include type-style("body-compact-01"); color: $text-secondary; border-left: 1px solid $border-subtle-01; padding-left: $spacing-04; @media (max-width: 671px) { display: none; } } }
+  nav { display: flex; gap: $spacing-06; a { @include type-style("body-compact-01"); color: $text-secondary; text-decoration: none; &:hover { color: $text-primary; } } @media (max-width: 1055px) { display: none; } }
+}
+
+.lsf-hero {
+  background: $background; color: $text-primary; padding: $spacing-10 0 0;
+  &__inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: $spacing-08; align-items: end; @media (max-width: 1055px) { grid-template-columns: 1fr; } }
+  &__copy { padding-bottom: $spacing-10; h1 { @include type-style("fluid-display-02", true); font-weight: 300; margin: 0 0 $spacing-06; letter-spacing: -0.02em; max-width: 16ch; } p { color: $text-secondary; max-width: 46ch; } .lsf-eyebrow { color: $text-secondary; } }
+  &__cta { display: flex; gap: $spacing-04; flex-wrap: wrap; margin-top: $spacing-07; }
+  &__points { list-style: none; padding: 0; margin: $spacing-07 0 0; display: grid; gap: $spacing-03; @include type-style("body-compact-01"); li { display: flex; align-items: center; gap: $spacing-03; color: $text-secondary; svg { color: $support-success-inverse; } } }
+  &__shot { margin: 0; align-self: end; img { display: block; width: 100%; height: auto; border: 1px solid $border-subtle-01; border-bottom: 0; } figcaption { @include type-style("label-01"); color: $text-secondary; padding: $spacing-03 0; } }
+}
+
+.lsf-stats {
+  border-bottom: 1px solid $border-subtle-01;
+  &__inner { display: grid; grid-template-columns: repeat(4, 1fr); @media (max-width: 1055px) { grid-template-columns: repeat(2, 1fr); } }
+  div { padding: $spacing-07 $spacing-05 $spacing-07 0; border-right: 1px solid $border-subtle-01; &:last-child { border-right: 0; } &:not(:first-child) { padding-left: $spacing-06; } @media (max-width: 1055px) { &:nth-child(2) { border-right: 0; } &:nth-child(3) { padding-left: 0; border-top: 1px solid $border-subtle-01; } &:nth-child(4) { border-top: 1px solid $border-subtle-01; } } }
+  strong { display: block; @include type-style("fluid-display-01", true); font-weight: 300; letter-spacing: -0.02em; }
+  span { @include type-style("body-compact-01"); color: $text-secondary; }
+}
+
+.lsf-section {
+  padding: $spacing-11 0;
+  &--tight { padding-top: $spacing-09; }
+  &--grey { background: $layer-01; }
+  &__head { max-width: 44rem; margin-bottom: $spacing-08; }
+}
+
+.lsf-steps {
+  list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: $border-subtle-01; border: 1px solid $border-subtle-01;
+  @media (max-width: 1055px) { grid-template-columns: 1fr; }
+  li { background: $background; padding: $spacing-07; display: grid; gap: $spacing-04; align-content: start; svg { color: $interactive; } }
+  &__n { @include type-style("label-01"); color: $text-secondary; letter-spacing: 0.08em; }
+}
+
+.lsf-features {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: $border-subtle-01; border: 1px solid $border-subtle-01;
+  @media (max-width: 1055px) { grid-template-columns: repeat(2, 1fr); } @media (max-width: 671px) { grid-template-columns: 1fr; }
+  article { background: $layer-02; padding: $spacing-07; min-height: 15rem; display: grid; gap: $spacing-04; align-content: start; svg { color: $interactive; } p { @include type-style("body-compact-01"); } }
+}
+
+.lsf-show {
+  display: grid; gap: $spacing-10;
+  &__row { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: $spacing-08; align-items: center; @media (max-width: 1055px) { grid-template-columns: 1fr; } }
+  &__row--flip { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); figure { order: 2; } @media (max-width: 1055px) { grid-template-columns: 1fr; figure { order: 0; } } }
+  figure { margin: 0; img { display: block; width: 100%; height: auto; border: 1px solid $border-subtle-01; } }
+  h3 { @include type-style("fluid-heading-04", true); font-weight: 300; }
+  ul { list-style: none; padding: 0; margin: $spacing-06 0 0; display: grid; gap: $spacing-03; @include type-style("body-compact-01"); li { display: flex; gap: $spacing-03; align-items: center; svg { color: $interactive; flex: none; } } }
+}
+
+.lsf-roles {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: $spacing-05;
+  @media (max-width: 1055px) { grid-template-columns: repeat(2, 1fr); } @media (max-width: 671px) { grid-template-columns: 1fr; }
+  &__card { background: $layer-02; border: 1px solid $border-subtle-01; border-top: 3px solid $interactive; padding: $spacing-06; display: grid; gap: $spacing-03; align-content: start; svg { color: $interactive; } p { @include type-style("body-compact-01"); } }
+  .is-teal { border-top-color: #009d9a; svg { color: #009d9a; } }
+  .is-blue { border-top-color: #0f62fe; }
+  .is-purple { border-top-color: #8a3ffc; svg { color: #8a3ffc; } }
+  .is-gray { border-top-color: #525252; svg { color: #525252; } }
+}
+
+.lsf-security {
+  background: $background; color: $text-primary; padding: $spacing-10 0;
+  &__inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: $spacing-08; align-items: start; @media (max-width: 1055px) { grid-template-columns: 1fr; } }
+  h2 { max-width: 20ch; }
+  p { color: $text-secondary; }
+  ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 1px; background: $border-subtle-01; border: 1px solid $border-subtle-01; }
+  li { background: $layer-01; padding: $spacing-05 $spacing-06; display: flex; gap: $spacing-05; align-items: flex-start; @include type-style("body-compact-01"); svg { color: $support-success-inverse; flex: none; margin-top: 2px; } span { display: grid; gap: 2px; color: $text-secondary; } strong { color: $text-primary; @include type-style("heading-compact-01"); } }
+}
+
+.lsf-cta {
+  border-top: 1px solid $border-subtle-01;
+  &__inner { display: flex; justify-content: space-between; align-items: center; gap: $spacing-06; padding: $spacing-09 0; flex-wrap: wrap; h2 { margin-bottom: $spacing-03; } }
+}
+
+.lsf-footer {
+  border-top: 1px solid $border-subtle-01; background: $layer-01;
+  &__inner { display: flex; justify-content: space-between; gap: $spacing-06; padding: $spacing-06 0; flex-wrap: wrap; @include type-style("label-01"); color: $text-secondary; div { display: grid; gap: 2px; } strong { color: $text-primary; @include type-style("heading-compact-01"); } }
+}

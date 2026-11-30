@@ -4,8 +4,8 @@ import "@carbon/charts-react/styles.css";
 import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "Branch Revenue · Head Office",
-  description: "Centralised Branch Revenue Management System",
+  title: "Lifetime Stock Feeds · Branch Revenue Management",
+  description: "Sales, quotations, stock and revenue from every branch, consolidated at Head Office as they happen.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -8,6 +8,7 @@
 @use "assistant";
 @use "roles";
 @use "inventory";
+@use "landing";
 
 html,
 body {
@@ -31,6 +32,9 @@ a {
   padding: $spacing-07 $spacing-07 $spacing-10;
   min-height: calc(100vh - 3rem);
   background: $layer-01;
+  @media (max-width: 671px) {
+    padding: $spacing-05 $spacing-05 $spacing-09;
+  }
 
   @include breakpoint(lg) {
     margin-left: 16rem;
@@ -85,8 +89,13 @@ a {
   gap: $spacing-05;
   margin-bottom: $spacing-06;
 
+  padding-bottom: $spacing-05;
+  border-bottom: 1px solid $border-subtle-01;
+
   h1 {
-    @include type-style("productive-heading-05");
+    @include type-style("fluid-heading-05", true);
+    font-weight: 300;
+    letter-spacing: -0.01em;
     margin: 0;
   }
   .brms-page-header__eyebrow {
@@ -147,7 +156,8 @@ a {
     font-weight: 300;
     margin-top: $spacing-04;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
   }
   &__value--sm {
     @include type-style("productive-heading-04");
@@ -225,11 +235,14 @@ a {
 
   &__title {
     @include type-style("heading-compact-02");
-    margin: 0 0 $spacing-03;
+    margin: 0 0 $spacing-04;
+    padding-bottom: $spacing-03;
+    border-bottom: 1px solid $border-subtle-01;
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: $spacing-03;
+    flex-wrap: wrap;
   }
   &__subtitle {
     @include type-style("helper-text-01");
@@ -357,6 +370,14 @@ a {
   @media (max-width: 1055px) {
     grid-template-columns: 1fr;
   }
+  // the Theme wrappers are the grid cells; let each section fill its cell
+  > div {
+    display: flex;
+    > section {
+      flex: 1;
+      width: 100%;
+    }
+  }
 
   &__brand {
     background: $background;
@@ -408,8 +429,16 @@ a {
         gap: $spacing-03;
         align-items: center;
         opacity: 0.85;
+        svg { color: $support-success-inverse; flex: none; }
       }
     }
+  }
+  &__foot {
+    display: grid;
+    gap: $spacing-03;
+    @include type-style("label-01");
+    color: $text-secondary;
+    a { color: $link-primary; text-decoration: none; display: inline-flex; align-items: center; gap: $spacing-02; }
   }
   &__form {
     display: flex;
@@ -420,9 +449,12 @@ a {
 
     form {
       width: 100%;
-      max-width: 22rem;
+      max-width: 24rem;
       display: grid;
       gap: $spacing-06;
+      background: $layer-02;
+      border: 1px solid $border-subtle-01;
+      padding: $spacing-07;
     }
     h2 {
       @include type-style("productive-heading-04");
@@ -499,6 +531,9 @@ a {
   padding: $spacing-05;
   border: 1px solid $border-subtle-01;
 }
+
+.cds--data-table th { @include type-style("heading-compact-01"); }
+.cds--data-table tbody tr:hover td { background: $layer-hover-02; }
 
 .brms-table-wrap {
   background: $layer-02;
